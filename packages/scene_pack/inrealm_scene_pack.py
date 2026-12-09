@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import stat
 import struct
 import zipfile
@@ -32,10 +30,10 @@ def _asset_path(value: Any, *, model: bool = False) -> str:
     path = PurePosixPath(value)
     if path.is_absolute() or any(part in ("", ".", "..") for part in value.split("/")):
         raise ScenePackError(f"asset path must be normalized and relative: {value!r}")
-    if path.as_posix() != value:
-        raise ScenePackError(f"asset path is not normalized: {value!r}")
-    if model and path.suffix.lower() not in (".gltf", ".glb"):
-        raise ScenePackError("model assets must use .gltf or .glb")
+    if path.as_posix() != value or any(not (c.isascii() and (c.isalnum() or c in "._/-")) for c in value):
+        raise ScenePackError(f"asset path is not normalized or contains unsupported characters: {value!r}")
+    if model and (not value.startswith("assets/models/") or path.suffix.lower() not in (".gltf", ".glb")):
+        raise ScenePackError("model assets must be .gltf or .glb files under assets/models/")
     return value
 
 
@@ -61,7 +59,7 @@ def validate_manifest(manifest: Any) -> set[str]:
         raise ScenePackError("scene contains unsupported fields")
     if not isinstance(scene["id"], str) or not scene["id"] or len(scene["id"]) > 128:
         raise ScenePackError("scene.id must be a non-empty string up to 128 characters")
-    if not all(c.isalnum() or c in "_-" for c in scene["id"]):
+    if not all(c.isascii() and (c.isalnum() or c in "_-") for c in scene["id"]):
         raise ScenePackError("scene.id may contain only letters, digits, underscore, and hyphen")
     if not isinstance(scene["title"], str) or not scene["title"].strip() or len(scene["title"]) > 160:
         raise ScenePackError("scene.title must be a non-empty string up to 160 characters")
@@ -87,8 +85,8 @@ def validate_manifest(manifest: Any) -> set[str]:
         if env.get("type") != "equirectangular":
             raise ScenePackError("environment.type must be equirectangular")
         image = _asset_path(env.get("image"))
-        if Path(image).suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
-            raise ScenePackError("environment image must be JPEG, PNG, or WebP")
+        if not image.startswith("assets/environment/") or Path(image).suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+            raise ScenePackError("environment image must be JPEG, PNG, or WebP under assets/environment/")
         refs.add(image)
         rotation = env.get("rotationDegrees", 0)
         exposure = env.get("exposure", 1)
@@ -105,8 +103,10 @@ def validate_manifest(manifest: Any) -> set[str]:
         for model in models:
             if not isinstance(model, dict) or set(model) - {"id", "name", "asset", "position", "rotation", "scale"}:
                 raise ScenePackError("model contains unsupported fields")
-            if not isinstance(model.get("id"), str) or not model["id"] or model["id"] in ids:
-                raise ScenePackError("each model must have a unique non-empty id")
+            if (not isinstance(model.get("id"), str) or not model["id"] or len(model["id"]) > 128
+                    or not all(c.isascii() and (c.isalnum() or c in "_-") for c in model["id"])
+                    or model["id"] in ids):
+                raise ScenePackError("each model must have a unique id using letters, digits, underscore, or hyphen")
             ids.add(model["id"])
             refs.add(_asset_path(model.get("asset"), model=True))
             if "name" in model and (not isinstance(model["name"], str) or len(model["name"]) > 160):
@@ -119,7 +119,10 @@ def validate_manifest(manifest: Any) -> set[str]:
                 _number_array(model["scale"], 3, "model.scale")
 
     if "thumbnail" in content:
-        refs.add(_asset_path(content["thumbnail"]))
+        thumbnail = _asset_path(content["thumbnail"])
+        if not thumbnail.startswith("thumbnails/"):
+            raise ScenePackError("content.thumbnail must be under thumbnails/")
+        refs.add(thumbnail)
     return refs
 
 
@@ -152,12 +155,24 @@ def _image_dimensions(data: bytes, suffix: str) -> tuple[int, int] | None:
     return None
 
 
+def _validate_gltf_document(document: Any, path: str) -> None:
+    if not isinstance(document, dict) or not isinstance(document.get("asset"), dict) or document["asset"].get("version") != "2.0":
+        raise ScenePackError(f"glTF asset.version must be 2.0: {path}")
+    # V1 keeps packs self-contained and prevents the browser from fetching arbitrary URLs.
+    for section in ("buffers", "images"):
+        for entry in document.get(section, []):
+            if isinstance(entry, dict) and "uri" in entry:
+                uri = entry["uri"]
+                if not isinstance(uri, str) or not uri.startswith("data:"):
+                    raise ScenePackError(f"glTF external URI is not allowed in v1; embed resources as data URIs or use GLB: {path}")
+
+
 def _validate_asset_bytes(path: str, data: bytes) -> None:
     suffix = Path(path).suffix.lower()
-    if suffix in (".jpg", ".jpeg", ".png", ".webp") and path.startswith("assets/environment/"):
-        if suffix == ".png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+    if path.startswith("assets/environment/"):
+        if suffix == ".png" and not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
             raise ScenePackError(f"invalid PNG signature: {path}")
-        if suffix in (".jpg", ".jpeg") and not data.startswith(b"\xff\xd8"):
+        if suffix in (".jpg", ".jpeg") and not data.startswith(b"\\xff\\xd8"):
             raise ScenePackError(f"invalid JPEG signature: {path}")
         if suffix == ".webp" and not (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
             raise ScenePackError(f"invalid WebP signature: {path}")
@@ -165,18 +180,38 @@ def _validate_asset_bytes(path: str, data: bytes) -> None:
         if dims and dims[0] != dims[1] * 2:
             raise ScenePackError(f"equirectangular environment image must have 2:1 dimensions: {path}")
     if suffix == ".glb":
-        if len(data) < 12 or data[:4] != b"glTF":
+        if len(data) < 20 or data[:4] != b"glTF":
             raise ScenePackError(f"invalid GLB header: {path}")
         version, declared_length = struct.unpack("<II", data[4:12])
         if version != 2 or declared_length != len(data):
             raise ScenePackError(f"GLB must be version 2 with a correct declared length: {path}")
+        offset = 12
+        found_json = False
+        while offset < len(data):
+            if offset + 8 > len(data):
+                raise ScenePackError(f"truncated GLB chunk header: {path}")
+            chunk_length, chunk_type = struct.unpack("<II", data[offset:offset + 8])
+            offset += 8
+            if chunk_length > len(data) - offset:
+                raise ScenePackError(f"truncated GLB chunk: {path}")
+            chunk = data[offset:offset + chunk_length]
+            offset += chunk_length
+            if chunk_type == 0x4E4F534A:
+                try:
+                    document = json.loads(chunk.decode("utf-8").rstrip(" \\t\\r\\n\\x00"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ScenePackError(f"invalid GLB JSON chunk: {path}") from exc
+                _validate_gltf_document(document, path)
+                found_json = True
+                break
+        if not found_json:
+            raise ScenePackError(f"GLB is missing its JSON chunk: {path}")
     elif suffix == ".gltf":
         try:
-            gltf = json.loads(data.decode("utf-8"))
+            document = json.loads(data.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ScenePackError(f"invalid glTF JSON: {path}") from exc
-        if not isinstance(gltf, dict) or gltf.get("asset", {}).get("version") != "2.0":
-            raise ScenePackError(f"glTF asset.version must be 2.0: {path}")
+        _validate_gltf_document(document, path)
 
 
 def _manifest_bytes(manifest: dict[str, Any]) -> bytes:
