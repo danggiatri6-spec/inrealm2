@@ -30,6 +30,7 @@ Health check: GET /health
 ## Authentication
 
 - Scene and gateway-management routes require Authorization: Bearer <token>.
+- Public/unlisted published parcel panorama resolution is anonymous so an SL visitor's Viewer can fetch the bound Scene; private parcel Scenes require the matching owner's bearer token. Supplying an invalid bearer token is rejected.
 - Configure INREALM_CORS_ORIGINS with the exact trusted web application origins; wildcard origins are not enabled.
 - For this prototype, bearer-token-to-user mappings are supplied by the INREALM_USER_TOKENS environment variable. This is a deployment integration seam, not a user login system.
 - Gateway requests use the unique X-InRealm-Gateway credential. Only its SHA-256 digest is stored.
@@ -51,7 +52,7 @@ Health check: GET /health
 
 - SQLite is intended for local development and a single-process pilot, not horizontally scaled production.
 - Owner authentication is an environment-configured token map; no account registration, password login, or OAuth flow is included.
-- The revision endpoint currently performs structural checks only. Full manifest and asset validation must be wired to the Scene Pack package before production.
+- Revision creation reuses the canonical Scene Pack v1 manifest/path validator. Binary image/glTF validation is performed by Scene Pack import/export when the asset bytes are available; the API does not yet accept or deliver uploaded asset files.
 - Preview bootstrap returns the manifest but does not yet serve the referenced asset files; connect it to the Scene Pack/object-storage layer and Web Scene Viewer before end-to-end launch.
 - Tickets are short-lived bearer URLs. A recipient can forward a URL until it expires; the visitor UUID is recorded at issuance but cannot be cryptographically proven by an ordinary browser request.
 - No payment, entitlement, avatar runtime, locomotion, physics, or multiplayer simulation is included.

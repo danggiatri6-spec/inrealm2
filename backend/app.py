@@ -17,6 +17,8 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from packages.scene_pack.inrealm_scene_pack import ScenePackError, validate_manifest as validate_scene_pack_manifest
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -89,21 +91,13 @@ class ParcelPanoramaResolve(BaseModel):
 
 
 def validate_manifest(manifest: Any, expected_scene_id: str | None = None) -> None:
-    if not isinstance(manifest, dict):
-        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Manifest must be an object"})
-    if set(manifest) != {"format", "formatVersion", "scene", "content"}:
-        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Manifest has missing or unsupported top-level fields"})
-    if manifest.get("format") != "inrealm-scene-pack" or manifest.get("formatVersion") != 1:
-        raise HTTPException(422, detail={"code": "unsupported_manifest", "message": "Only Scene Pack format v1 is supported"})
-    scene = manifest.get("scene")
-    content = manifest.get("content")
-    if not isinstance(scene, dict) or not isinstance(scene.get("id"), str) or not isinstance(scene.get("title"), str):
-        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Scene id and title are required"})
-    if expected_scene_id and scene["id"] != expected_scene_id:
+    """Apply the canonical Scene Pack v1 schema/path validation to API revisions."""
+    try:
+        validate_scene_pack_manifest(manifest)
+    except ScenePackError as exc:
+        raise HTTPException(422, detail={"code": "invalid_manifest", "message": str(exc)}) from exc
+    if expected_scene_id and manifest["scene"]["id"] != expected_scene_id:
         raise HTTPException(422, detail={"code": "scene_id_mismatch", "message": "Manifest scene.id must match the Scene record"})
-    if not isinstance(content, dict) or not (isinstance(content.get("environment"), dict) or isinstance(content.get("models"), list)):
-        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Content must include an environment or models"})
-    # Detailed path, file, glTF, and archive validation is performed by the Scene Pack package.
 
 
 def create_app(database_path: str | Path | None = None) -> FastAPI:
@@ -249,6 +243,22 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     def get_user(authorization: str | None = Header(default=None)) -> str:
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(401, detail={"code": "unauthorized", "message": "Bearer authentication is required"})
+        token = authorization[7:].strip()
+        try:
+            mapping = json.loads(os.getenv("INREALM_USER_TOKENS", "{}"))
+        except json.JSONDecodeError:
+            raise HTTPException(500, detail={"code": "server_configuration_error", "message": "User token configuration is invalid"})
+        user_id = mapping.get(token) if isinstance(mapping, dict) else None
+        if not isinstance(user_id, str) or not user_id:
+            raise HTTPException(401, detail={"code": "unauthorized", "message": "Invalid bearer token"})
+        return user_id
+
+    def get_optional_user(authorization: str | None = Header(default=None)) -> str | None:
+        """Authenticate when credentials are supplied; allow anonymous public previews."""
+        if not authorization:
+            return None
+        if not authorization.startswith("Bearer "):
+            raise HTTPException(401, detail={"code": "unauthorized", "message": "Invalid bearer authentication"})
         token = authorization[7:].strip()
         try:
             mapping = json.loads(os.getenv("INREALM_USER_TOKENS", "{}"))
@@ -457,7 +467,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/v1/sl/parcels/panorama/resolve")
     def resolve_parcel_panorama(grid_id: str, region_id: str, region_handle: int,
-                                parcel_id: str, owner_id: str = Depends(get_user)):
+                                parcel_id: str, owner_id: str | None = Depends(get_optional_user)):
         try:
             normalized_region_id = str(uuid.UUID(region_id))
             normalized_parcel_id = str(uuid.UUID(parcel_id))
