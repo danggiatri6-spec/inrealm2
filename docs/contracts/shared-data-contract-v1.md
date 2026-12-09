@@ -2,13 +2,13 @@
 
 Status: proposed implementation contract for the initial non-enterable Scene product.
 
-This document is the shared boundary for Backend API, Scene Pack, Web Scene Viewer, SL Gateway, and Security/Tests. Changes affecting this contract require review before implementation branches diverge.
+This document is the shared boundary for Backend API, Scene Pack, Web Scene Viewer, SL Gateway, native SL Viewer integration, and Security/Tests. Changes affecting this contract require review before implementation branches diverge.
 
 ## 1. Product boundary
 
 A Scene is a read-only, viewable composition. It may contain a 360-degree environment image and/or static 3D content. It is not an enterable virtual world.
 
-V1 does not define avatars, locomotion, collision, physics, multiplayer simulation, SL asset transfer, or an in-Viewer rendering bridge.
+V1 does not define InRealm Avatars, Avatar locomotion, collision, physics, multiplayer simulation, or SL asset transfer. The SL Viewer may render a Scene natively as a non-enterable visual presentation, but the SL simulator remains authoritative for every Avatar behavior.
 
 ## 2. Scene Pack
 
@@ -162,10 +162,22 @@ Expected status classes: 400 invalid input, 401 unauthenticated/invalid gateway 
 - Backend API: enforce owner authorization, immutable revisions, gateway credential rotation/revocation, scoped preview tickets, and rate limits.
 - Scene Pack: import/export the v1 layout, validate all paths and assets, preserve stable Scene identity, and implement Save As with a new ID.
 - Web Scene Viewer: render the environment and static glTF assets in read-only mode; provide orbit/pan/zoom; never enable locomotion or execute pack scripts.
+- Native SL Viewer: render the authorized Scene presentation in the Viewer pipeline while preserving SL simulator authority over Avatar position, movement, flying, physics, collision, animation, appearance, attachments, inventory, interactions, and network state. Do not create an InRealm Avatar or transfer SL Avatar state.
 - SL Gateway: send only the documented presence fields; handle request failures and duplicate prompts; never contain a shared platform secret.
 - Security/Tests: test path traversal, archive bombs/size limits, malformed manifests, unauthorized Scene access, ticket expiry/scope/replay, revoked gateways, and rate limits.
 
-## 7. Compatibility policy
+## 7. Avatar and simulator authority invariant
+
+This is a product invariant, not an optional feature flag:
+
+- The Avatar always remains on real SL land/region as defined by the SL simulator. InRealm presentation never creates a second Avatar location.
+- All Avatar movement, flying, collision, physics, animation, appearance, attachments, inventory, and interactions continue through the normal SL Viewer/Simulator systems.
+- The InRealm Viewer module may change only local rendering visibility/compositing and authorized Scene asset presentation. It must not intercept, suppress, synthesize, or rewrite SL movement/input packets or simulator updates.
+- If SL world objects are hidden from the InRealm camera, their simulator state is unchanged. Any local picking suppression must be limited to the presentation's hidden geometry and must not disable genuine SL interactions outside the presentation.
+- Entry, exit, teleport, region crossing, disconnect, asset failure, and backend failure must restore or retain ordinary SL behavior without moving or detaching the Avatar.
+- Avatar rendering, if enabled, is the live SL Avatar at its SL transform; never a copied or independently simulated InRealm Avatar.
+
+## 8. Compatibility policy
 
 - Additive optional fields may be introduced without changing formatVersion when old clients can safely ignore them.
 - Removing/renaming fields, changing coordinate semantics, changing required fields, or changing ticket authorization semantics requires a new contract version and migration notes.
