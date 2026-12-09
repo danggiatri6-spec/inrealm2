@@ -1,10 +1,6 @@
 name: Web Scene Viewer build
 
 on:
-  push:
-    branches:
-      - main
-      - work/web-scene-viewer
   pull_request:
     paths:
       - "web/**"
