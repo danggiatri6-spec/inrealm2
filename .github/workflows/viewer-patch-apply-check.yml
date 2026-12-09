@@ -1,0 +1,38 @@
+name: Viewer upstream patch apply check
+
+on:
+  push:
+    branches:
+      - work/viewer-native-panorama-render
+    paths:
+      - "integrations/secondlife/viewer/**"
+      - ".github/workflows/viewer-patch-apply-check.yml"
+  pull_request:
+    paths:
+      - "integrations/secondlife/viewer/**"
+      - ".github/workflows/viewer-patch-apply-check.yml"
+
+jobs:
+  patch-apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout InRealm2
+        uses: actions/checkout@v4
+        with:
+          path: inrealm2
+      - name: Checkout pinned Second Life Viewer source
+        uses: actions/checkout@v4
+        with:
+          repository: secondlife/viewer
+          ref: dafb28b207a4c0f96235a3789f289d5c843025a2
+          path: viewer
+      - name: Stage narrow InRealm Viewer bridge
+        run: |
+          cp inrealm2/integrations/secondlife/viewer/inrealm_presentation_controller.h viewer/indra/newview/
+          cp inrealm2/integrations/secondlife/viewer/inrealm_presentation_controller.cpp viewer/indra/newview/
+          cp inrealm2/integrations/secondlife/viewer/inrealm_viewer_bridge.h viewer/indra/newview/
+          cp inrealm2/integrations/secondlife/viewer/inrealm_viewer_bridge.cpp viewer/indra/newview/
+      - name: Check native panorama and visibility patches
+        run: |
+          git -C viewer apply --check "$GITHUB_WORKSPACE/inrealm2/integrations/secondlife/viewer/patches/0001-inrealm-native-panorama-renderer.patch"
+          git -C viewer apply --check "$GITHUB_WORKSPACE/inrealm2/integrations/secondlife/viewer/patches/0002-inrealm-world-visibility-render.patch"
