@@ -50,7 +50,7 @@ A parcel binding must be resolved using a stable identity tuple, not a display n
 
 Region name and region corner are diagnostic metadata only. They are not a sufficient authorization key.
 
-The Viewer obtains the current parcel identity from its authenticated SL session. The Viewer then resolves an InRealm binding using an authenticated InRealm Viewer session. An SL Avatar UUID alone is not proof of InRealm account ownership.
+The Viewer obtains the current parcel identity from its authenticated SL session. The parcel owner issues a revocable, read-only credential scoped to that exact parcel binding from the Owner console. The Viewer sends that credential and the current grid/region/parcel identity to the InRealm resolver. The credential cannot manage Scenes or resolve another parcel. It expires after 90 days and can be rotated or revoked by disabling the binding. An SL Avatar UUID alone is not proof of InRealm account ownership.
 
 The LSL region gateway is optional presence/notification infrastructure. It is not the authority for the Viewer panorama binding and cannot grant access to private Scene assets.
 
