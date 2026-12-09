@@ -140,6 +140,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 token_hash TEXT NOT NULL UNIQUE,
                 sl_owner_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
+                rotated_at TEXT,
                 revoked_at TEXT
             );
             CREATE TABLE IF NOT EXISTS region_bindings (
@@ -167,6 +168,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         gateway_columns = {row["name"] for row in db.execute("PRAGMA table_info(gateways)").fetchall()}
         if "sl_owner_id" not in gateway_columns:
             db.execute("ALTER TABLE gateways ADD COLUMN sl_owner_id TEXT")
+        if "rotated_at" not in gateway_columns:
+            db.execute("ALTER TABLE gateways ADD COLUMN rotated_at TEXT")
     app = FastAPI(title="InRealm2 API", version="1.0.0")
     app.state.db_path = db_path
 
@@ -262,7 +265,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.patch("/api/v1/scenes/{scene_id}")
     def patch_scene(scene_id: str, body: ScenePatch, owner_id: str = Depends(get_user)):
-        changes = body.model_dump(exclude_unset=True)
+        changes = {key: value for key, value in body.model_dump(exclude_unset=True).items() if value is not None}
         if not changes:
             raise HTTPException(400, detail={"code": "empty_patch", "message": "No fields supplied"})
         with db_session() as db:
@@ -333,7 +336,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                              (gateway_id, owner_id)).fetchone()
             if row is None:
                 raise HTTPException(404, detail={"code": "not_found", "message": "Gateway not found"})
-            db.execute("UPDATE gateways SET token_hash=? WHERE id=?", (digest(token), gateway_id))
+            db.execute("UPDATE gateways SET token_hash=?,rotated_at=? WHERE id=?", (digest(token), iso(utcnow()), gateway_id))
         return {"gatewayId": gateway_id, "gatewayToken": token, "warning": "Store this token securely; it is shown only once."}
 
     @app.delete("/api/v1/sl/gateways/{gateway_id}", status_code=204)
