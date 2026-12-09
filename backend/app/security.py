@@ -31,7 +31,12 @@ def require_owner(
     authorization: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
 ) -> str:
-    """Local owner auth: Bearer <OWNER_API_KEY> or X-API-Key header."""
+    """Owner auth: Bearer token or X-API-Key; no built-in credential exists."""
+    if not OWNER_API_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Owner authentication is not configured",
+        )
     token = None
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
