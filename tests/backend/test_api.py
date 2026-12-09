@@ -101,6 +101,28 @@ class BackendApiTests(unittest.TestCase):
         })
         self.assertEqual(invalid.status_code, 401)
 
+
+    def test_revoked_gateway_invalidates_issued_preview_ticket(self):
+        scene_id = self.create_published_scene()
+        gateway = self.client.post("/api/v1/sl/gateways", headers=self.auth, json={"sl_owner_id": SL_OWNER}).json()
+        self.client.put(f"/api/v1/sl/gateways/{gateway['gatewayId']}/binding", headers=self.auth, json={
+            "scene_id": scene_id, "region_name": "Example Region", "region_corner": "<0, 0, 0>"
+        })
+        presence = self.client.post("/api/v1/sl/region-presence", headers={"X-InRealm-Gateway": gateway["gatewayToken"]}, json={
+            "region_name": "Example Region", "region_corner": "<0, 0, 0>",
+            "gateway_owner_id": SL_OWNER, "avatar_id": VISITOR
+        })
+        preview_path = urlparse(presence.json()["url"]).path
+        revoked = self.client.delete(f"/api/v1/sl/gateways/{gateway['gatewayId']}", headers=self.auth)
+        self.assertEqual(revoked.status_code, 204)
+        self.assertEqual(self.client.get(preview_path).status_code, 404)
+
+    def test_scene_isolation_between_owners(self):
+        scene_id = self.create_published_scene()
+        os.environ["INREALM_USER_TOKENS"] = json.dumps({OWNER_TOKEN: "another-owner"})
+        response = self.client.get(f"/api/v1/scenes/{scene_id}", headers=self.auth)
+        self.assertEqual(response.status_code, 404)
+
     def test_private_scene_cannot_be_exposed_by_region_gateway(self):
         scene_id = self.create_published_scene(visibility="private")
         gateway = self.client.post("/api/v1/sl/gateways", headers=self.auth, json={"sl_owner_id": SL_OWNER}).json()
