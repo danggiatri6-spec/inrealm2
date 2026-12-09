@@ -40,6 +40,8 @@ The authenticated Viewer flow must:
 
 The first parcel-binding increment may return binding/Scene metadata only. It is not considered complete asset delivery until steps 3–6 and expiry/revocation tests exist.
 
+The current prototype implements a two-minute, short-lived bearer grant scoped to one binding revision and one immutable Scene revision. The resolve response is `ready` only when the referenced panorama asset has been uploaded. Every asset request rechecks grant expiry, publication/visibility, binding active state and binding revision. This is a prototype authorization boundary, not device-bound cryptographic authentication; production should bind grants to an authenticated Viewer session and use a dedicated object store/CDN with digest verification.
+
 ## Avatar authority (non-negotiable)
 
 Avatar transform, locomotion, collision/physics, animation, appearance, wearables, attachments, HUD, inventory, interactions, region/parcel state and simulator updates remain entirely SL-authoritative.
