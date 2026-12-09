@@ -19,6 +19,7 @@ Set an owner bearer-token mapping (JSON object of API token to internal user ID)
     export INREALM_USER_TOKENS='{"replace-with-long-random-token":"local-owner-1"}'
     export INREALM_DATABASE='./var/inrealm.sqlite3'
     export INREALM_PUBLIC_BASE_URL='https://preview.example.com'
+    export INREALM_CORS_ORIGINS='https://preview.example.com,http://localhost:5173'
 
 Start:
 
@@ -29,6 +30,7 @@ Health check: GET /health
 ## Authentication
 
 - Scene and gateway-management routes require Authorization: Bearer <token>.
+- Configure INREALM_CORS_ORIGINS with the exact trusted web application origins; wildcard origins are not enabled.
 - For this prototype, bearer-token-to-user mappings are supplied by the INREALM_USER_TOKENS environment variable. This is a deployment integration seam, not a user login system.
 - Gateway requests use the unique X-InRealm-Gateway credential. Only its SHA-256 digest is stored.
 - Gateway creation and rotation return the raw credential once. Store it securely and restrict LSL object/script permissions.
