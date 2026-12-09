@@ -17,6 +17,8 @@ namespace inrealm
 namespace
 {
 
+const std::size_t MAX_PANORAMA_BYTES = 64u * 1024u * 1024u;
+
 bool isHexDigest(const std::string& value)
 {
     if (value.size() != 64) return false;
@@ -57,8 +59,15 @@ bool readFile(const std::string& path, std::vector<unsigned char>& bytes)
 {
     std::ifstream input(path.c_str(), std::ios::binary);
     if (!input) return false;
+    input.seekg(0, std::ios::end);
+    const std::streamoff size = input.tellg();
+    if (size <= 0 || static_cast<std::uint64_t>(size) > MAX_PANORAMA_BYTES)
+    {
+        return false;
+    }
+    input.seekg(0, std::ios::beg);
     bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-    return input.good() || input.eof();
+    return (input.good() || input.eof()) && bytes.size() <= MAX_PANORAMA_BYTES;
 }
 
 } // namespace
@@ -116,7 +125,8 @@ bool VerifiedPanoramaAssetCache::fetchAndCache(
 
     bytes.clear();
     if (!fetch(descriptor.api_origin, descriptor.endpoint, session_bearer, descriptor.grant, bytes) ||
-        bytes.empty() || sha256(bytes) != descriptor.sha256)
+        bytes.empty() || bytes.size() > MAX_PANORAMA_BYTES ||
+        sha256(bytes) != descriptor.sha256)
     {
         return false;
     }
