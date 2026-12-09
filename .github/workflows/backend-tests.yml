@@ -1,10 +1,6 @@
 name: Backend API tests
 
 on:
-  push:
-    branches:
-      - main
-      - work/backend-api
   pull_request:
     paths:
       - "backend/**"
