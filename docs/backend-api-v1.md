@@ -48,7 +48,7 @@ The ticket is a short-lived bearer URL. The backend records the visitor UUID tha
 
 ## Parcel panorama binding (new prototype endpoint)
 
-The authenticated Viewer resolves its own current parcel identity; it does not accept a parcel identity supplied by the LSL gateway as authorization.
+The Viewer resolves its own current parcel identity; parcel identity is not supplied by the LSL gateway as authorization. Public/unlisted published Scenes can be resolved anonymously. Private Scenes require the matching owner bearer token.
 
 - `PUT /api/v1/sl/parcels/panorama-binding` — owner-scoped create/update. Body: `scene_id`, `grid_id`, `region_id` (UUID), `region_handle` (integer), `parcel_id` (UUID), and optional `active`.
 - `DELETE /api/v1/sl/parcels/panorama-bindings/{bindingId}` — delete an owner-scoped binding.
@@ -56,7 +56,7 @@ The authenticated Viewer resolves its own current parcel identity; it does not a
 
 A binding update increments its revision. Inactive bindings and mismatched parcel identities do not resolve. Private Scenes resolve only for their owner; public/unlisted published Scenes can be resolved by an authenticated user in this prototype.
 
-**Viewer limitation:** this endpoint still returns metadata only and is not yet the native Viewer asset-grant flow. The new ZIP upload and ticket-scoped file delivery currently serve the browser preview path; do not treat them as proof that the authenticated native Viewer can fetch parcel assets.
+The resolve response issues a two-minute, single-binding/single-revision asset grant only when the uploaded Scene Pack contains the referenced environment image. `assetDelivery.status=ready` includes `assetBaseUrl`, `panoramaAssetUri`, expiry and scope. The Viewer downloads only manifest-referenced files through `GET /api/v1/viewer/assets/{grant}/{assetPath}`. The backend rechecks expiry, published visibility, binding active state and binding revision on every request. Updating/disabling/deleting the binding invalidates an existing grant. If assets are missing, the response reports `assets_not_uploaded`; if the Scene has no environment image it reports `unsupported_scene`. This is a short-lived bearer grant, not cryptographic device authentication; use HTTPS and avoid logging the grant URL.
 
 ## Error envelope
 
