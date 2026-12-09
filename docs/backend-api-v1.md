@@ -25,6 +25,8 @@ Only a SHA-256 digest is stored. The raw gateway token is returned once at creat
 
 A Scene must have at least one revision before it can be published. Management operations are owner-scoped.
 
+- `POST /api/v1/scenes/{sceneId}/revisions/{revision}/pack` — upload the complete `.inrealm` ZIP as `application/zip` (or `application/vnd.inrealm.scene-pack+zip`) after saving the matching manifest revision. Maximum request size is 256 MiB. The archive is validated with the canonical Scene Pack importer, and its manifest must exactly match the immutable revision. Assets are stored under the configured `INREALM_ASSET_ROOT` (default: `scene-assets` beside the database) and cannot be overwritten for that revision.
+
 ## Gateway provisioning and binding
 
 - `POST /api/v1/sl/gateways` with `{"sl_owner_id":"<SL object owner UUID>"}` — create gateway and return a one-time token.
@@ -40,6 +42,8 @@ The gateway's configured SL owner UUID is distinct from the InRealm account owne
 
 The returned visitor URL uses the web application route `/preview/{ticket}`. The web app calls `GET /api/v1/preview/{ticket}` to retrieve the read-only bootstrap containing the pinned Scene revision. It sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Tickets become invalid when expired, when the gateway is revoked, when the binding is disabled/changed, or when the Scene is no longer published/publicly previewable.
 
+The preview bootstrap includes a ticket-scoped `assetBaseUrl`. The browser fetches referenced files through `GET /api/v1/preview/{ticket}/assets/{assetPath}`. The backend revalidates the preview ticket, current gateway/binding state, expiry, published visibility, pinned revision, and that the requested path is directly referenced by that revision's manifest. Unreferenced paths are not served. The ticket is a short-lived bearer credential for both the manifest and its referenced assets.
+
 The ticket is a short-lived bearer URL. The backend records the visitor UUID that caused issuance, but a normal browser request cannot prove that the person opening the URL is that SL avatar. Anyone receiving the URL can use it until it expires. Do not describe this as cryptographic visitor authentication.
 
 ## Parcel panorama binding (new prototype endpoint)
@@ -52,7 +56,7 @@ The authenticated Viewer resolves its own current parcel identity; it does not a
 
 A binding update increments its revision. Inactive bindings and mismatched parcel identities do not resolve. Private Scenes resolve only for their owner; public/unlisted published Scenes can be resolved by an authenticated user in this prototype.
 
-**Important limitation:** the current resolve response is metadata-only and explicitly reports `assetDelivery.status=not_configured`. It does not issue a scoped asset grant, return an asset origin URL, or prove that panorama bytes can be fetched. Immutable package delivery, grant expiry/revocation, and asset digest verification remain required before Viewer activation.
+**Viewer limitation:** this endpoint still returns metadata only and is not yet the native Viewer asset-grant flow. The new ZIP upload and ticket-scoped file delivery currently serve the browser preview path; do not treat them as proof that the authenticated native Viewer can fetch parcel assets.
 
 ## Error envelope
 
