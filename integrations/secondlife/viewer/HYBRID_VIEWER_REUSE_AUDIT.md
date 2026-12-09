@@ -61,3 +61,30 @@ This does **not** mean copying the full HybridWorld locomotion/runtime. InRealm'
 ## Explicit boundary
 
 This audit authorizes reuse of proven Viewer rendering and presentation code only. It does not authorize importing HybridWorld's walkable world, independent Avatar movement, Agent input interception, simulator packet manipulation, or SL asset transfer into the current InRealm product.
+
+
+## Exact Hybrid Viewer hook map (source inspected)
+
+The following locations were inspected in the reference branch, not inferred from the architecture:
+
+| Hybrid Viewer source | Existing hook | InRealm2 migration guidance |
+|---|---|---|
+| `indra/newview/lldrawpoolwlsky.cpp:144-228` | `LLDrawPoolWLSky::renderInRealmPanorama` | Keep this native sky-dome/HDRI implementation as the renderer reference. PR #27 already expresses the narrow equivalent using `InRealmViewerBridge::presentation()`. |
+| `indra/newview/lldrawpoolwlsky.cpp:572+` | Early return from `renderDeferred` when panorama renders | Keep replacement limited to the world sky pass; do not alter Avatar draw or camera/Agent state. |
+| `indra/newview/pipeline.cpp:2545-2585` | `updateCull` skips selected partitions and separately handles `LLVOCachePartition` | Port the VO-cache exclusion and only positively identified world-only partitions. Do not suppress the whole volume or bridge partition because Avatar attachments can share those paths. |
+| `indra/newview/pipeline.cpp:3684` | `postSort` filters each `LLDrawInfo` via `shouldRenderDrawInfo` | This is the key opaque draw-info hook. Preserve `info->mAvatar != nullptr` and classify the associated Viewer object before hiding. |
+| `indra/newview/pipeline.cpp:3718` | Alpha groups filtered via `shouldRenderSpatialGroup` | Port group filtering for ordinary alpha world objects. Rigged-alpha groups are currently pushed through a separate branch; keep them until attachment-vs-world rigged classification is proven. |
+| `indra/newview/pipeline.cpp:6677+` | `lineSegmentIntersectInWorld` skips selected partitions and post-rejects a returned hit | Do **not** copy the post-hit rejection pattern as-is: rejecting the nearest hit after the ray routine has shortened its endpoint can hide a farther valid hit. Use the candidate-level `LLOctreeIntersect::check` hook identified in PR #30 instead. |
+| `indra/newview/hybridworld/hybridworld_viewer_bridge.cpp` | Viewer object classification using Avatar, attachment, HUD and Avatar-ancestor checks | Reuse the classification logic only; remove all HybridWorld ownership/controller dependencies. Never classify as Avatar attachment merely because an object is rigged. |
+
+### Required correction before porting
+
+The Hybrid Viewer implementation is a valuable working reference, but it is not a drop-in InRealm2 patch. In particular, its current world-picking path rejects a hit after the spatial query returns. InRealm2 must filter positively identified world-only candidates before they can become the current nearest hit, and must cover the separate GLTF picking path. The existing Hybrid Viewer culling hooks also do not prove every shadow/reflection/snapshot or GLTF alpha path is filtered.
+
+### Port order
+
+1. Keep PR #27's native sky renderer and narrow presentation controller.
+2. Add the Hybrid-derived object classifier to the InRealm bridge, with Avatar body, Avatar ancestor/attachments and HUD preservation.
+3. Wire the classifier at the upstream draw-info and alpha-group collection sites, preserving rigged-alpha until safe classification is available.
+4. Port VO-cache and known world-only partition exclusions in `updateCull`.
+5. Implement candidate-level ordinary and GLTF picking filters as a separate change, then regression-test farther-hit behavior.
