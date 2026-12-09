@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -399,12 +399,20 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         return {"avatar_id": visitor_id, "url": base_url + "/preview/" + raw_ticket}
 
     @app.get("/preview/{ticket}")
-    def redeem_preview(ticket: str):
+    def redeem_preview(ticket: str, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
         with db_session() as db:
             row = db.execute("""SELECT t.*,s.title,s.description,s.visibility,s.status
-                                FROM preview_tickets t JOIN scenes s ON s.id=t.scene_id
+                                FROM preview_tickets t
+                                JOIN scenes s ON s.id=t.scene_id
+                                JOIN gateways g ON g.id=t.gateway_id AND g.revoked_at IS NULL
+                                JOIN region_bindings b ON b.gateway_id=t.gateway_id
+                                  AND b.scene_id=t.scene_id AND b.region_name=t.region_name AND b.enabled=1
                                 WHERE t.token_hash=?""", (digest(ticket),)).fetchone()
             if row is None:
+                raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview link is invalid or expired"})
+            if row["status"] != "published" or row["visibility"] not in ("public", "unlisted"):
                 raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview link is invalid or expired"})
             expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
             if utcnow() >= expires:
