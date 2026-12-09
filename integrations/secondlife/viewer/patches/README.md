@@ -30,3 +30,26 @@ The patch file has been authored against the stated upstream source revision, bu
 ## Rollback
 
 Remove the two added includes, the panorama texture statics, the `renderInRealmPanorama` declaration/definition, and its early-return call in `LLDrawPoolWLSky::renderDeferred`. Remove the two InRealm bridge/controller source files from the Viewer source list. Normal WindLight rendering is then restored.
+
+
+## Patch 0002 — local SL world visibility
+
+`0002-inrealm-world-visibility-render.patch` wires the narrow bridge into three native Viewer collection paths:
+
+- `LLPipeline::updateCull`: skips positively world-only terrain, water, void-water, grass and tree partitions, and the separate VO-cache partition while presentation is active.
+- `LLPipeline::postSort`: filters opaque draw infos through `InRealmViewerBridge::shouldRenderDrawInfo`.
+- `LLPipeline::postSort`: filters ordinary alpha groups through `shouldRenderSpatialGroup`.
+
+The bridge implementation is in `inrealm_viewer_bridge.cpp`. It preserves Avatar bodies, HUD attachments, explicit attachments and Avatar-ancestor objects. It does not classify an object as an attachment merely because it is rigged. Unknown/null objects and unclassifiable groups pass through.
+
+**Intentional conservative limits:** do not suppress the entire VOLUME or BRIDGE partition because Avatar attachments may share those paths. Rigged-alpha groups remain untouched until their Avatar-vs-world ownership can be established safely. This means some world Animesh/rigged alpha content may remain visible in this increment.
+
+**Picking is not included in Patch 0002.** The ordinary spatial candidate hook and the separate GLTF picking path remain separate work. Do not post-reject a nearest hit after its ray endpoint has already been shortened; that can prevent a farther valid Avatar/attachment hit from being discovered.
+
+Before Viewer build:
+1. Copy the updated `inrealm_viewer_bridge.h/.cpp` into `indra/newview/`.
+2. Ensure both bridge and presentation controller source files are in the `newview` target.
+3. Apply Patch 0001 and Patch 0002 from the pinned upstream root using `git apply --check` first.
+4. Build the Windows Viewer and run the Avatar/attachment/neighbor-object regression checklist.
+
+Patch 0002 is authored against the same pinned upstream revision as Patch 0001. It has not yet been applied to a full local Viewer checkout or compiled; treat it as an integration candidate, not a validated binary.
