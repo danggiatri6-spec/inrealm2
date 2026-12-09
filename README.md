@@ -46,7 +46,9 @@ The initial SL integration is a region-side LSL connector. It detects avatars pr
 
 ## Current implementation status
 
-- Product boundary and SL integration contract documented.
-- Shared Scene Pack/API v1 contract committed.
-- LSL region gateway prototype exists.
-- Backend API, Scene Pack import/export, web Scene preview, and automated security tests remain implementation work.
+- Product boundary, SL integration contract, and shared Scene Pack/API v1 contract are documented.
+- Scene Pack v1 manifest schema, safe ZIP import/export, Save As identity handling, unit tests, and CI validation are merged.
+- LSL region gateway prototype exists; hardened request lifecycle and retry/prompt handling are under review.
+- Backend Scene API, gateway credential/binding management, and preview-ticket service are in review.
+- Three.js web Scene Viewer scaffold is in review; end-to-end asset delivery is not yet connected.
+- Full cross-service security/integration audit remains outstanding.
