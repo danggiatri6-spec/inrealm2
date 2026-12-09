@@ -379,6 +379,8 @@ class BackendLifecycleTests(unittest.TestCase):
             json=resolve_body,
         )
         self.assertEqual(revoked.status_code, 404, revoked.text)
+        revoked_asset = self.client.get(resolved.json()["asset_url"])
+        self.assertEqual(revoked_asset.status_code, 404, revoked_asset.text)
 
 
 if __name__ == "__main__":
