@@ -42,6 +42,18 @@ The returned visitor URL uses the web application route `/preview/{ticket}`. The
 
 The ticket is a short-lived bearer URL. The backend records the visitor UUID that caused issuance, but a normal browser request cannot prove that the person opening the URL is that SL avatar. Anyone receiving the URL can use it until it expires. Do not describe this as cryptographic visitor authentication.
 
+## Parcel panorama binding (new prototype endpoint)
+
+The authenticated Viewer resolves its own current parcel identity; it does not accept a parcel identity supplied by the LSL gateway as authorization.
+
+- `PUT /api/v1/sl/parcels/panorama-binding` — owner-scoped create/update. Body: `scene_id`, `grid_id`, `region_id` (UUID), `region_handle` (integer), `parcel_id` (UUID), and optional `active`.
+- `DELETE /api/v1/sl/parcels/panorama-bindings/{bindingId}` — delete an owner-scoped binding.
+- `GET /api/v1/sl/parcels/panorama/resolve?grid_id=...&region_id=...&region_handle=...&parcel_id=...` — authenticated Viewer lookup using the exact four-part SL parcel identity.
+
+A binding update increments its revision. Inactive bindings and mismatched parcel identities do not resolve. Private Scenes resolve only for their owner; public/unlisted published Scenes can be resolved by an authenticated user in this prototype.
+
+**Important limitation:** the current resolve response is metadata-only and explicitly reports `assetDelivery.status=not_configured`. It does not issue a scoped asset grant, return an asset origin URL, or prove that panorama bytes can be fetched. Immutable package delivery, grant expiry/revocation, and asset digest verification remain required before Viewer activation.
+
 ## Error envelope
 
 All API errors use:
