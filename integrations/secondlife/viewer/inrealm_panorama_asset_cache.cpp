@@ -1,0 +1,152 @@
+#include "inrealm_panorama_asset_cache.h"
+
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+#if defined(_WIN32)
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#endif
+
+namespace inrealm
+{
+namespace
+{
+
+bool isHexDigest(const std::string& value)
+{
+    if (value.size() != 64) return false;
+    for (char ch : value)
+    {
+        if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')))
+            return false;
+    }
+    return true;
+}
+
+bool isGrantToken(const std::string& value)
+{
+    if (value.empty() || value.size() > 256) return false;
+    for (char ch : value)
+    {
+        if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-'))
+            return false;
+    }
+    return true;
+}
+
+bool makeDirectory(const std::string& path)
+{
+#if defined(_WIN32)
+    if (_mkdir(path.c_str()) == 0) return true;
+#else
+    if (mkdir(path.c_str(), 0700) == 0) return true;
+#endif
+    // Existing directory is acceptable. The caller supplies a private cache root.
+    std::ifstream probe(path.c_str(), std::ios::binary);
+    return probe.good();
+}
+
+bool readFile(const std::string& path, std::vector<unsigned char>& bytes)
+{
+    std::ifstream input(path.c_str(), std::ios::binary);
+    if (!input) return false;
+    bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    return input.good() || input.eof();
+}
+
+} // namespace
+
+bool VerifiedPanoramaAssetCache::validDescriptor(
+    const PanoramaAssetGrant& descriptor, std::int64_t now_epoch_seconds)
+{
+    if (descriptor.api_origin.compare(0, 8, "https://") != 0 ||
+        descriptor.api_origin.find_first_of("?#@") != std::string::npos ||
+        descriptor.api_origin.size() <= 8 ||
+        descriptor.endpoint.compare(0, 25, "/api/v1/delivery/assets/") != 0 ||
+        !isGrantToken(descriptor.grant) ||
+        !isHexDigest(descriptor.sha256) ||
+        (descriptor.extension != ".jpg" && descriptor.extension != ".jpeg" &&
+         descriptor.extension != ".png" && descriptor.extension != ".webp") ||
+        descriptor.expires_at_epoch_seconds <= now_epoch_seconds ||
+        descriptor.expires_at_epoch_seconds - now_epoch_seconds > 300)
+    {
+        return false;
+    }
+    const std::string expected_suffix = descriptor.grant;
+    return descriptor.endpoint == "/api/v1/delivery/assets/" + expected_suffix;
+}
+
+bool VerifiedPanoramaAssetCache::fetchAndCache(
+    const PanoramaAssetGrant& descriptor,
+    const std::string& cache_root,
+    std::int64_t now_epoch_seconds,
+    const FetchFunction& fetch,
+    const Sha256Function& sha256,
+    std::string& local_path) const
+{
+    local_path.clear();
+    if (cache_root.empty() || !fetch || !sha256 ||
+        !validDescriptor(descriptor, now_epoch_seconds))
+    {
+        return false;
+    }
+
+    const std::string bucket = cache_root + "/" + descriptor.sha256.substr(0, 2);
+    if (!makeDirectory(cache_root) || !makeDirectory(bucket))
+    {
+        return false;
+    }
+
+    const std::string final_path = bucket + "/" + descriptor.sha256 + descriptor.extension;
+    std::vector<unsigned char> bytes;
+    if (readFile(final_path, bytes) && sha256(bytes) == descriptor.sha256)
+    {
+        local_path = final_path;
+        return true;
+    }
+
+    bytes.clear();
+    if (!fetch(descriptor.api_origin, descriptor.endpoint, descriptor.grant, bytes) ||
+        bytes.empty() || sha256(bytes) != descriptor.sha256)
+    {
+        return false;
+    }
+
+    const std::string temporary_path = final_path + "." + descriptor.grant + ".part";
+    {
+        std::ofstream output(temporary_path.c_str(), std::ios::binary | std::ios::trunc);
+        if (!output) return false;
+        output.write(reinterpret_cast<const char*>(bytes.data()),
+                     static_cast<std::streamsize>(bytes.size()));
+        output.flush();
+        if (!output.good())
+        {
+            output.close();
+            std::remove(temporary_path.c_str());
+            return false;
+        }
+    }
+
+    std::vector<unsigned char> verify;
+    if (!readFile(temporary_path, verify) || sha256(verify) != descriptor.sha256)
+    {
+        std::remove(temporary_path.c_str());
+        return false;
+    }
+
+    std::remove(final_path.c_str());
+    if (std::rename(temporary_path.c_str(), final_path.c_str()) != 0)
+    {
+        std::remove(temporary_path.c_str());
+        return false;
+    }
+
+    local_path = final_path;
+    return true;
+}
+
+} // namespace inrealm
