@@ -89,6 +89,21 @@ def create_binding(
     scene = db.query(Scene).filter(Scene.id == body.scene_id, Scene.owner_id == owner_id).one_or_none()
     if not scene:
         raise HTTPException(status_code=404, detail="Scene not found")
+    if not body.region_name.strip() or not body.region_corner.strip():
+        raise HTTPException(status_code=422, detail="Region name and region corner are required")
+    if body.enabled:
+        conflict = (
+            db.query(RegionBinding)
+            .filter(
+                RegionBinding.gateway_id == body.gateway_id,
+                RegionBinding.region_name == body.region_name,
+                RegionBinding.region_corner == body.region_corner,
+                RegionBinding.enabled.is_(True),
+            )
+            .first()
+        )
+        if conflict:
+            raise HTTPException(status_code=409, detail="This gateway already has an enabled binding for that region")
     binding = RegionBinding(
         gateway_id=body.gateway_id,
         scene_id=body.scene_id,
