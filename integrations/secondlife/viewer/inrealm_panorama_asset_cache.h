@@ -24,6 +24,7 @@ public:
     using FetchFunction = std::function<bool(
         const std::string& api_origin,
         const std::string& endpoint,
+        const std::string& session_bearer,
         const std::string& grant,
         std::vector<unsigned char>& bytes)>;
 
@@ -35,6 +36,7 @@ public:
     bool fetchAndCache(
         const PanoramaAssetGrant& descriptor,
         const std::string& cache_root,
+        const std::string& session_bearer,
         std::int64_t now_epoch_seconds,
         const FetchFunction& fetch,
         const Sha256Function& sha256,
