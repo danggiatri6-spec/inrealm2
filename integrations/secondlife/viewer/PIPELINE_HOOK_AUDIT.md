@@ -46,6 +46,36 @@ normal and tangent data.
   and returns the selected drawable's Viewer object. Any new filter must keep
   these output values coherent with the actual returned hit.
 
+
+### Concrete candidate-level hook located
+
+In the pinned upstream `indra/newview/llspatialpartition.cpp`,
+`LLOctreeIntersect::check(LLViewerOctreeEntry*)` is the concrete ordinary
+spatial-partition candidate hook:
+
+1. It obtains the candidate `LLDrawable` and rejects null/invisible or
+   render-mask-excluded candidates.
+2. It resolves `LLViewerObject* vobj = drawable->getVObj()`.
+3. It performs click-action checks and then the object's ray intersection.
+4. Only after a successful object intersection does it assign
+   `mEnd = intersection` and `mHit = vobj->mDrawable`.
+
+The safe insertion point for an InRealm predicate is after resolving a
+non-null `vobj` and before click-action/ray-intersection processing. A
+positively identified world-only candidate can then be skipped without
+shortening `mEnd`, allowing the octree traversal to continue to a farther
+eligible object. The Avatar branch calls
+`lineSegmentIntersectRiggedAttachments`; it must remain untouched for
+Avatar and worn-attachment picking.
+
+This is a verified hook location, not yet an applied upstream patch. Before
+implementation, the predicate still needs a proven classification source:
+the base `LLViewerObject::getPartitionType()` returns
+`PARTITION_NONE`, so it cannot be treated as a universal classifier.
+Classification must use the actual spatial partition / concrete object
+semantics and explicitly preserve Avatar attachment paths. The separate
+GLTFSceneManager query still requires its own candidate-level policy.
+
 ### Critical implementation constraint
 
 Do not call the existing intersection routine, reject its returned object,
