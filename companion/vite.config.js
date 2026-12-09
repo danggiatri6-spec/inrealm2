@@ -6,7 +6,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   root: path.join(here, "src"),
   base: "./",
-  publicDir: path.join(here, "assets"),
+  publicDir: false,
   build: {
     outDir: path.join(here, "dist-renderer"),
     emptyOutDir: true
