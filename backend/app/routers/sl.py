@@ -42,6 +42,10 @@ def region_presence(
     scene = db.query(Scene).filter(Scene.id == binding.scene_id).one_or_none()
     if not scene or scene.status != "published":
         raise HTTPException(status_code=404, detail="Bound Scene is not published")
+    # The LSL gateway is a visitor notification channel, not proof of Scene ownership.
+    # Private Scenes may only be resolved by an authenticated InRealm Viewer session.
+    if scene.visibility == "private":
+        raise HTTPException(status_code=403, detail="Private Scene requires an authenticated Viewer session")
     if scene.current_revision < 1:
         raise HTTPException(status_code=404, detail="Bound Scene has no revision")
 
