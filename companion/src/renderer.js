@@ -7,6 +7,7 @@ const status = document.querySelector("#status");
 const rendererLabel = document.querySelector("#renderer");
 const fpsLabel = document.querySelector("#fps");
 document.querySelector("#mode").textContent = window.inrealmCompanion?.mode ?? "Window";
+document.body.classList.toggle("overlay-mode", window.inrealmCompanion?.mode === "overlay");
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x101722);
@@ -53,7 +54,7 @@ function resize() {
 new ResizeObserver(resize).observe(viewport);
 resize();
 
-let frames = 0, last = performance.now(), fpsStart = last;
+let frames = 0, fpsStart = performance.now();
 function animate(now) {
   requestAnimationFrame(animate);
   controls.update();
