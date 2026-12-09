@@ -293,6 +293,14 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual(downloaded.content, original_bytes)
 
+        # Binding revision changes revoke outstanding grants for the previous parcel presentation.
+        deactivated = self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": False,
+        })
+        self.assertEqual(deactivated.status_code, 200)
+        stale = self.client.get(delivery["endpoint"], headers=self.auth)
+        self.assertEqual(stale.status_code, 404)
+
         os.environ["INREALM_USER_TOKENS"] = json.dumps({OWNER_TOKEN: "different-user"})
         denied = self.client.get(delivery["endpoint"], headers=self.auth)
         self.assertEqual(denied.status_code, 404)
