@@ -24,6 +24,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Validate glTF fixture
+        run: npm test
       - name: Build portable Windows executable
         run: npm run dist:win
       - name: Upload portable executable
