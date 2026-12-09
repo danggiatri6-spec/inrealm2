@@ -1,8 +1,8 @@
 # InRealm2 (local runnable)
 
-Lightweight Scene creation, packaging, preview, and Second Life region handoff.
+Scene authoring, immutable panorama delivery, parcel binding, and native Second Life Viewer integration.
 
-A **Scene** is a viewable 3D composition (equirectangular environment + static glTF), **not** an enterable virtual world.
+A **Scene** is a read-only 360° equirectangular environment assigned to an SL parcel. The target experience is rendered inside the native SL Viewer; the standalone Three.js page is only a development/owner preview.
 
 ## What works locally
 
@@ -10,8 +10,8 @@ A **Scene** is a viewable 3D composition (equirectangular environment + static g
 |-------|--------|
 | Scene Pack v1 (validate / import / export) | ✅ |
 | Backend API (Scenes, revisions, assets, gateways, tickets) | ✅ |
-| Web Scene Viewer (Three.js orbit/pan/zoom) | ✅ |
-| SL LSL region gateway (hardened prototype) | ✅ |
+| Web Scene Viewer (Three.js orbit/pan/zoom) | Development preview only |
+| SL LSL region gateway (presence/URL handoff prototype) | Prototype |
 | Content-addressed local asset storage | ✅ |
 | Preview tickets + short-lived asset grants | ✅ |
 
