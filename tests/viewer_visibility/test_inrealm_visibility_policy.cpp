@@ -29,7 +29,9 @@ int main()
     assert(!policy.shouldRender(ViewerObjectKind::Water, true));
     assert(!policy.shouldRender(ViewerObjectKind::Grass, true));
     assert(!policy.shouldRender(ViewerObjectKind::Tree, true));
-    assert(!policy.shouldRender(ViewerObjectKind::Unknown, true));
+
+    // Unknown is conservative pass-through, not presumed world geometry.
+    assert(policy.shouldRender(ViewerObjectKind::Unknown, true));
 
     // Preserve real SL object interaction, including Avatar, attachment and HUD clicks.
     assert(policy.shouldPick(ViewerObjectKind::AvatarBody, true));
@@ -39,7 +41,10 @@ int main()
     assert(!policy.shouldPick(ViewerObjectKind::AvatarShadow, true));
     assert(!policy.shouldPick(ViewerObjectKind::WorldObject, true));
     assert(!policy.shouldPick(ViewerObjectKind::Terrain, true));
-    assert(!policy.shouldPick(ViewerObjectKind::Unknown, true));
+    assert(!policy.shouldPick(ViewerObjectKind::Water, true));
+    assert(!policy.shouldPick(ViewerObjectKind::Grass, true));
+    assert(!policy.shouldPick(ViewerObjectKind::Tree, true));
+    assert(policy.shouldPick(ViewerObjectKind::Unknown, true));
 
     VisibilityOptions options;
     options.hide_sl_world_geometry = false;
