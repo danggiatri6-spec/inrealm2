@@ -207,7 +207,7 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(resolved.json()["presentationMode"], "panorama")
         self.assertEqual(resolved.json()["sceneId"], scene_id)
         self.assertEqual(resolved.json()["bindingRevision"], 1)
-        self.assertEqual(resolved.json()["assetDelivery"]["status"], "not_configured")
+        self.assertEqual(resolved.json()["assetDelivery"]["status"], "assets_not_uploaded")
 
         wrong_parcel = self.client.get("/api/v1/sl/parcels/panorama/resolve", headers=self.auth, params={
             **identity, "parcel_id": "55555555-5555-4555-8555-555555555555",
@@ -365,6 +365,88 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["error"]["code"], "revision_manifest_mismatch")
 
+
+    def test_viewer_parcel_resolution_issues_scoped_asset_grant(self):
+        created = self.client.post("/api/v1/scenes", headers=self.auth, json={
+            "title": "Native Viewer Panorama", "visibility": "public",
+        })
+        scene_id = created.json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack", "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Native Viewer Panorama"},
+            "content": {
+                "environment": {"type": "equirectangular", "image": "assets/environment/sky.webp"},
+                "models": [],
+            },
+        }
+        saved = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest}
+        )
+        self.assertEqual(saved.status_code, 201)
+        webp = b"RIFF" + (16).to_bytes(4, "little") + b"WEBP" + b"VP8 " + b"\x00" * 8
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, "w") as archive:
+            archive.writestr("manifest.json", json.dumps(manifest))
+            archive.writestr("assets/environment/sky.webp", webp)
+        uploaded = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions/1/pack",
+            headers={**self.auth, "Content-Type": "application/zip"},
+            content=pack.getvalue(),
+        )
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        self.client.patch(f"/api/v1/scenes/{scene_id}", headers=self.auth, json={"status": "published"})
+        identity = {
+            "grid_id": "agni",
+            "region_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+            "region_handle": 5497558138880,
+            "parcel_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        }
+        self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": True,
+        })
+        resolved = self.client.get("/api/v1/sl/parcels/panorama/resolve", params=identity)
+        self.assertEqual(resolved.status_code, 200)
+        delivery = resolved.json()["assetDelivery"]
+        self.assertEqual(delivery["status"], "ready")
+        self.assertEqual(delivery["scope"], "single-parcel-scene-revision")
+        self.assertTrue(delivery["panoramaAssetUri"].startswith("https://"))
+        asset_path = urlparse(delivery["panoramaAssetUri"]).path
+        fetched = self.client.get(asset_path)
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(fetched.content, webp)
+        grant = delivery["assetBaseUrl"].split("/api/v1/viewer/assets/", 1)[1].split("/", 1)[0]
+        denied = self.client.get(f"/api/v1/viewer/assets/{grant}/private/not-referenced.bin")
+        self.assertEqual(denied.status_code, 404)
+
+        self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": False,
+        })
+        revoked = self.client.get(asset_path)
+        self.assertEqual(revoked.status_code, 404)
+
+    def test_viewer_parcel_resolve_does_not_issue_grant_before_pack_upload(self):
+        scene_id = self.client.post("/api/v1/scenes", headers=self.auth, json={
+            "title": "Not Uploaded", "visibility": "public",
+        }).json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack", "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Not Uploaded"},
+            "content": {"environment": {"type": "equirectangular", "image": "assets/environment/sky.webp"}},
+        }
+        self.client.post(f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest})
+        self.client.patch(f"/api/v1/scenes/{scene_id}", headers=self.auth, json={"status": "published"})
+        identity = {
+            "grid_id": "agni",
+            "region_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            "region_handle": 6597069766656,
+            "parcel_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        }
+        self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": True,
+        })
+        resolved = self.client.get("/api/v1/sl/parcels/panorama/resolve", params=identity)
+        self.assertEqual(resolved.status_code, 200)
+        self.assertEqual(resolved.json()["assetDelivery"]["status"], "assets_not_uploaded")
 
 if __name__ == "__main__":
     unittest.main()
