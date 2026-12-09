@@ -91,6 +91,19 @@ def update_scene(
     if body.visibility is not None:
         scene.visibility = body.visibility
     if body.status is not None:
+        if body.status == "published":
+            if scene.current_revision < 1:
+                raise HTTPException(status_code=409, detail="Create a valid revision before publishing")
+            current = (
+                db.query(SceneRevision)
+                .filter(
+                    SceneRevision.scene_id == scene_id,
+                    SceneRevision.revision_number == scene.current_revision,
+                )
+                .one_or_none()
+            )
+            if current is None:
+                raise HTTPException(status_code=409, detail="Current Scene revision is missing")
         scene.status = body.status
     scene.updated_at = datetime.now(timezone.utc)
     db.commit()
