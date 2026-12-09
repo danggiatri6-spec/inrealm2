@@ -10,6 +10,7 @@ integer PROMPT_COOLDOWN = 60;
 
 list gPresent = [];
 list gPending = [];
+list gNotified = []; // visitors already shown the llLoadURL prompt during this visit
 // request_id, avatar_id pairs
 list gRequestMap = [];
 // avatar_id, last_action_unix, cooldown_seconds triples
@@ -95,7 +96,7 @@ default
             key avatar_id = llList2Key(agents, i);
             current += [avatar_id];
 
-            if (!containsKey(gPresent, avatar_id)
+            if (!containsKey(gNotified, avatar_id)
                 && !containsKey(gPending, avatar_id)
                 && cooldownExpired(avatar_id, now))
             {
@@ -125,6 +126,19 @@ default
                 }
             }
         }
+
+        // Clear prompt state only after a visitor leaves, so a later re-entry may be prompted.
+        list stillNotified = [];
+        integer n;
+        for (n = 0; n < llGetListLength(gNotified); ++n)
+        {
+            key notified_id = llList2Key(gNotified, n);
+            if (containsKey(current, notified_id))
+            {
+                stillNotified += [notified_id];
+            }
+        }
+        gNotified = stillNotified;
 
         // Preserve current presence. Pending requests are released only by http_response,
         // preventing a late response from racing with a second request after re-entry.
@@ -160,8 +174,9 @@ default
             return;
         }
 
-        if (containsKey(gPresent, avatar_id))
+        if (containsKey(gPresent, avatar_id) && !containsKey(gNotified, avatar_id))
         {
+            gNotified += [avatar_id];
             setCooldown(avatar_id, llGetUnixTime(), PROMPT_COOLDOWN);
             llLoadURL(avatar_id, "Open the InRealm Scene preview", scene_url);
         }
