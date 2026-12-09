@@ -30,7 +30,7 @@
     <label>API base</label>
     <input id="base" value="http://127.0.0.1:8000" />
     <label>Owner API key</label>
-    <input id="key" value="dev-owner-key-change-me" />
+    <input id="key" type="password" autocomplete="off" placeholder="Paste the generated Owner API key" />
     <button onclick="listScenes()">List scenes</button>
     <button class="secondary" onclick="createScene()">Create scene</button>
   </div>
@@ -52,6 +52,35 @@
     <button onclick="setStatus()">Update status</button>
     <button class="secondary" onclick="createGateway()">Create gateway</button>
     <button class="secondary" onclick="bindGateway()">Bind gateway → scene</button>
+    <label>SL region name</label>
+    <input id="regionName" value="Local" />
+    <label>SL region corner (llGetRegionCorner)</label>
+    <input id="regionCorner" value="<0, 0, 0>" />
+  </div>
+
+  <div class="card">
+    <h2>Scene assets and revision</h2>
+    <label>Asset path (relative to Scene Pack root)</label>
+    <input id="assetPath" value="assets/environment/panorama.jpg" />
+    <label>Asset file</label>
+    <input id="assetFile" type="file" />
+    <button onclick="uploadAsset()">Upload asset</button>
+    <label>Revision manifest JSON</label>
+    <textarea id="manifest" rows="12" style="width:100%;font:12px ui-monospace,monospace;">{
+  "format": "inrealm-scene-pack",
+  "formatVersion": 1,
+  "scene": { "id": "SCENE_ID", "title": "Scene title" },
+  "content": {
+    "environment": {
+      "type": "equirectangular",
+      "image": "assets/environment/panorama.jpg",
+      "rotationDegrees": 0,
+      "exposure": 1
+    },
+    "models": []
+  }
+}</textarea>
+    <button onclick="createRevision()">Save revision</button>
   </div>
 
   <div class="card">
@@ -87,6 +116,31 @@
       if (j.id) document.getElementById('sceneId').value = j.id;
       log(j);
     }
+    async function uploadAsset() {
+      const id = document.getElementById('sceneId').value;
+      const path = document.getElementById('assetPath').value;
+      const file = document.getElementById('assetFile').files[0];
+      if (!id || !path || !file) return log('Select a Scene, asset path, and file first.');
+      const form = new FormData();
+      form.append('file', file);
+      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' + path.split('/').map(encodeURIComponent).join('/'), {
+        method: 'PUT',
+        headers: { 'X-API-Key': document.getElementById('key').value },
+        body: form
+      });
+      log(await r.json());
+    }
+    async function createRevision() {
+      const id = document.getElementById('sceneId').value;
+      if (!id) return log('Create or select a Scene first.');
+      try {
+        const manifest = JSON.parse(document.getElementById('manifest').value.replaceAll('SCENE_ID', id));
+        const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
+          method: 'POST', headers: headers(), body: JSON.stringify({ manifest })
+        });
+        log(await r.json());
+      } catch (e) { log('Manifest error: ' + e.message); }
+    }
     async function setStatus() {
       const id = document.getElementById('sceneId').value;
       const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id), {
@@ -111,7 +165,8 @@
         body: JSON.stringify({
           gateway_id: document.getElementById('gatewayId').value,
           scene_id: document.getElementById('sceneId').value,
-          region_name: 'Local',
+          region_name: document.getElementById('regionName').value,
+          region_corner: document.getElementById('regionCorner').value,
           enabled: true
         })
       });
@@ -125,8 +180,8 @@
           'X-InRealm-Gateway': document.getElementById('gatewayToken').value
         },
         body: JSON.stringify({
-          region_name: 'Local',
-          region_corner: '<0,0,0>',
+          region_name: document.getElementById('regionName').value,
+          region_corner: document.getElementById('regionCorner').value,
           gateway_owner_id: '00000000-0000-0000-0000-000000000000',
           avatar_id: '11111111-1111-1111-1111-111111111111'
         })
