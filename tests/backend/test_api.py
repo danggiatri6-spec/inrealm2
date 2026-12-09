@@ -115,7 +115,7 @@ class BackendApiTests(unittest.TestCase):
         preview_path = urlparse(presence.json()["url"]).path
         revoked = self.client.delete(f"/api/v1/sl/gateways/{gateway['gatewayId']}", headers=self.auth)
         self.assertEqual(revoked.status_code, 204)
-        self.assertEqual(self.client.get(preview_path).status_code, 404)
+        self.assertEqual(self.client.get("/api/v1" + preview_path).status_code, 404)
 
     def test_scene_isolation_between_owners(self):
         scene_id = self.create_published_scene()
@@ -154,7 +154,7 @@ class BackendApiTests(unittest.TestCase):
         self.client.put(f"/api/v1/sl/gateways/{gateway_id}/binding", headers=self.auth, json={
             "scene_id": second_scene, "region_name": "Example Region", "region_corner": "<0, 0, 0>"
         })
-        self.assertEqual(self.client.get(preview_path).status_code, 404)
+        self.assertEqual(self.client.get("/api/v1" + preview_path).status_code, 404)
 
     def test_private_scene_cannot_be_exposed_by_region_gateway(self):
         scene_id = self.create_published_scene(visibility="private")
