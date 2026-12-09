@@ -15,7 +15,7 @@ npm install
 npm start
 ```
 
-The app opens a desktop window and loads `assets/cube.gltf` with Three.js GLTFLoader. Drag to orbit, right-drag to pan, and use the wheel to zoom.
+The app opens an interactive desktop window and loads the bundled glTF cube. Drag to orbit, right-drag to pan, and use the wheel to zoom.
 
 ## Build a portable Windows executable
 
@@ -29,10 +29,16 @@ The portable executable is written to `dist/`.
 ## Experimental overlay mode
 
 ```powershell
-npm start -- --overlay
+npm start -- -- --overlay
 ```
 
-Overlay mode is a borderless always-on-top transparent desktop window. It is only a positioning/composition experiment. It does not share the SL Viewer depth buffer, read its camera, hide neighboring parcel objects, or integrate into the Viewer render graph.
+The transparent borderless overlay defaults to click-through, so mouse and keyboard interaction continue to reach the SL Viewer. It covers the primary display work area by default. You can manually align it to a Viewer client rectangle:
+
+```powershell
+npm start -- -- --overlay --x=100 --y=80 --width=1400 --height=900
+```
+
+Use `--interactive-overlay` only when you deliberately want the overlay to receive mouse input. Overlay mode is a positioning/composition experiment: it does not share the SL Viewer depth buffer, read its camera, hide neighboring parcel objects, or integrate into the Viewer render graph.
 
 ## Current limitations
 
