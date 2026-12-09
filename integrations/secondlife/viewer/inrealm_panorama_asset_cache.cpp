@@ -4,6 +4,11 @@
 #include <fstream>
 #include <iterator>
 #include <cerrno>
+#include <atomic>
+
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 
 #if defined(_WIN32)
 #include <direct.h>
@@ -16,6 +21,8 @@ namespace inrealm
 {
 namespace
 {
+
+std::atomic<unsigned long long> gTemporaryFileSequence(0);
 
 const std::size_t MAX_PANORAMA_BYTES = 64u * 1024u * 1024u;
 
@@ -131,7 +138,9 @@ bool VerifiedPanoramaAssetCache::fetchAndCache(
         return false;
     }
 
-    const std::string temporary_path = final_path + "." + descriptor.grant + ".part";
+    const unsigned long long sequence = ++gTemporaryFileSequence;
+    const std::string temporary_path = final_path + "." + descriptor.grant +
+        "." + std::to_string(sequence) + ".part";
     {
         std::ofstream output(temporary_path.c_str(), std::ios::binary | std::ios::trunc);
         if (!output) return false;
@@ -153,8 +162,15 @@ bool VerifiedPanoramaAssetCache::fetchAndCache(
         return false;
     }
 
-    std::remove(final_path.c_str());
+#if defined(_WIN32)
+    // Replace the destination in one filesystem operation. Removing the old
+    // file first would create a window with no verified cache entry.
+    if (!MoveFileExA(temporary_path.c_str(), final_path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+#else
+    // POSIX rename replaces an existing destination atomically on the same volume.
     if (std::rename(temporary_path.c_str(), final_path.c_str()) != 0)
+#endif
     {
         std::remove(temporary_path.c_str());
         return false;
