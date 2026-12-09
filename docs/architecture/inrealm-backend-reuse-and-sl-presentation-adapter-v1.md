@@ -184,3 +184,15 @@ Keep the existing volume API backward compatible. Add a separate parcel-binding/
 6. Only then implement the matching InRealm2 Viewer bootstrap client against the finalized OpenAPI contract.
 
 No feature branch was merged by this audit. No database migration was executed and no Go test suite was run as part of this repository review.
+
+
+## 10. Parcel identity prerequisite verified
+
+The SL parcel identity prerequisite is now resolved for the LSL Gateway path:
+- `llGetParcelDetails(position, [PARCEL_DETAILS_ID])` returns the parcel's UUID/key.
+- The function uses region-local X/Y and cannot query neighboring regions.
+- The parcel UUID remains stable through ordinary parcel metadata/settings changes and physical building/terraforming, but subdivision or joining land changes the UUID of one or both resulting parcels.
+
+Backend binding should therefore use the parcel UUID together with grid ID + region UUID/handle. A split/join intentionally invalidates the previous parcel binding and requires an owner/admin to bind the new parcel identity. Do not fall back to parcel name, owner UUID, area or bounds as the primary identity: those are mutable or non-unique.
+
+Implementation still needs a Viewer-side source for its independently observed parcel identity; the LSL Gateway value is useful for presence/lifecycle but must not by itself authorize the Viewer descriptor. Keep the descriptor request authenticated and recheck the registered binding and entitlement server-side.
