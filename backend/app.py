@@ -402,7 +402,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         base_url = os.getenv("INREALM_PUBLIC_BASE_URL", "https://inrealm.example").rstrip("/")
         return {"avatar_id": visitor_id, "url": base_url + "/preview/" + raw_ticket}
 
-    @app.get("/preview/{ticket}")
+    @app.get("/api/v1/preview/{ticket}")
     def redeem_preview(ticket: str, response: Response):
         response.headers["Cache-Control"] = "no-store"
         response.headers["Referrer-Policy"] = "no-referrer"
