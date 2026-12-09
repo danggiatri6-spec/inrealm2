@@ -25,7 +25,7 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-InRealm-Gateway"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-InRealm-Gateway", "X-InRealm-Parcel-Token"],
 )
 
 app.include_router(scenes.router)
