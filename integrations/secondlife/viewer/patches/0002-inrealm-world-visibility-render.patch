@@ -1,14 +1,14 @@
 diff --git a/indra/newview/pipeline.cpp b/indra/newview/pipeline.cpp
 --- a/indra/newview/pipeline.cpp
 +++ b/indra/newview/pipeline.cpp
-@@ -104,6 +104,7 @@
+@@ -104,5 +104,6 @@
  #include "llsettingsvo.h"
  
  #include "SMAAAreaTex.h"
 +#include "inrealm_viewer_bridge.h"
  #include "SMAASearchTex.h"
  #include "llerror.h"
-@@ -2542,12 +2543,25 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
+@@ -2542,18 +2543,37 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
          for (U32 i = 0; i < LLViewerRegion::NUM_PARTITIONS; i++)
          {
              LLSpatialPartition* part = region->getSpatialPartition(i);
@@ -58,7 +58,7 @@ diff --git a/indra/newview/pipeline.cpp b/indra/newview/pipeline.cpp
  
                  sCull->pushDrawInfo(j->first, info);
                  if (!sShadowRender && !sReflectionRender && !gCubeSnapshot)
-@@ -3698,7 +3716,8 @@ void LLPipeline::postSort(LLCamera &camera)
+@@ -3698,6 +3716,7 @@ void LLPipeline::postSort(LLCamera &camera)
  
                  if (hasRenderType(LLDrawPool::POOL_ALPHA))
                  {
@@ -67,4 +67,3 @@ diff --git a/indra/newview/pipeline.cpp b/indra/newview/pipeline.cpp
 +                        sCull->pushAlphaGroup(group);
                  }
              }
- 
