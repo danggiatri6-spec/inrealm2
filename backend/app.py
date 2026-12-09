@@ -54,6 +54,10 @@ class DuplicateScene(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=160)
 
 
+class GatewayCreate(BaseModel):
+    sl_owner_id: str
+
+
 class GatewayBinding(BaseModel):
     scene_id: str
     region_name: str = Field(min_length=1, max_length=128)
@@ -95,9 +99,21 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
+    @contextmanager
+    def db_session():
+        connection = connect()
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
     def initialize() -> None:
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        with connect() as db:
+        with db_session() as db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS scenes (
                 id TEXT PRIMARY KEY,
@@ -122,6 +138,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 id TEXT PRIMARY KEY,
                 owner_id TEXT NOT NULL,
                 token_hash TEXT NOT NULL UNIQUE,
+                sl_owner_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 revoked_at TEXT
             );
@@ -145,8 +162,23 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             CREATE INDEX IF NOT EXISTS idx_tickets_rate ON preview_tickets(gateway_id, visitor_id, created_at);
             """)
     initialize()
+    # Additive migration for databases created by the early prototype.
+    with db_session() as db:
+        gateway_columns = {row["name"] for row in db.execute("PRAGMA table_info(gateways)").fetchall()}
+        if "sl_owner_id" not in gateway_columns:
+            db.execute("ALTER TABLE gateways ADD COLUMN sl_owner_id TEXT")
     app = FastAPI(title="InRealm2 API", version="1.0.0")
     app.state.db_path = db_path
+
+    from fastapi.exceptions import RequestValidationError
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(request: Request, exc: RequestValidationError):
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "invalid_request",
+            "message": "Request validation failed",
+            "requestId": getattr(request.state, "request_id", "req_unknown"),
+        }})
 
     @app.exception_handler(HTTPException)
     async def http_error_handler(request: Request, exc: HTTPException):
@@ -279,14 +311,18 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         return {"id": copied_id, "sourceSceneId": scene_id, "revision": 1, "status": "draft", "createdAt": now}
 
     @app.post("/api/v1/sl/gateways", status_code=201)
-    def create_gateway(owner_id: str = Depends(get_user)):
+    def create_gateway(body: GatewayCreate, owner_id: str = Depends(get_user)):
+        try:
+            sl_owner_id = str(uuid.UUID(body.sl_owner_id))
+        except ValueError:
+            raise HTTPException(400, detail={"code": "invalid_request", "message": "sl_owner_id must be a UUID"})
         gateway_id = new_id("gw")
         token = secrets.token_urlsafe(32)
         now = iso(utcnow())
         with connect() as db:
-            db.execute("INSERT INTO gateways(id,owner_id,token_hash,created_at) VALUES(?,?,?,?)",
-                       (gateway_id, owner_id, digest(token), now))
-        return {"gatewayId": gateway_id, "gatewayToken": token, "createdAt": now,
+            db.execute("INSERT INTO gateways(id,owner_id,token_hash,sl_owner_id,created_at) VALUES(?,?,?,?,?)",
+                       (gateway_id, owner_id, digest(token), sl_owner_id, now))
+        return {"gatewayId": gateway_id, "gatewayToken": token, "slOwnerId": sl_owner_id, "createdAt": now,
                 "warning": "Store this token securely; it is shown only once."}
 
     @app.post("/api/v1/sl/gateways/{gateway_id}/rotate")
@@ -334,8 +370,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             owner_id = str(uuid.UUID(body.gateway_owner_id))
         except ValueError:
             raise HTTPException(400, detail={"code": "invalid_request", "message": "Avatar and gateway owner IDs must be UUIDs"})
-        if owner_id != gateway["owner_id"]:
-            raise HTTPException(403, detail={"code": "gateway_owner_mismatch", "message": "Gateway owner does not match credential"})
+        if owner_id != gateway["sl_owner_id"]:
+            raise HTTPException(403, detail={"code": "gateway_owner_mismatch", "message": "SL object owner does not match gateway configuration"})
         now = utcnow()
         with connect() as db:
             binding = db.execute("SELECT * FROM region_bindings WHERE gateway_id=? AND enabled=1",
@@ -376,7 +412,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview content is unavailable"})
         return {"mode": "read-only-preview", "sceneId": row["scene_id"], "title": row["title"],
                 "description": row["description"], "manifest": json.loads(revision["manifest_json"]),
-                "expiresAt": row["expires_at"], "visitorScoped": True}
+                "expiresAt": row["expires_at"], "ticketScope": "read-only-scene-preview"}
 
     return app
 
