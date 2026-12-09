@@ -21,6 +21,20 @@ int main()
     descriptor.parcel_id = "parcel-test";
     descriptor.panorama_asset_uri = "https://assets.example.invalid/panorama.jpg";
 
+    // Binding identity and secure transport are mandatory.
+    PresentationDescriptor invalid = descriptor;
+    invalid.parcel_id.clear();
+    assert(!controller.beginAssetLoading(invalid));
+    invalid = descriptor;
+    invalid.panorama_asset_uri = "http://assets.example.invalid/panorama.jpg";
+    assert(!controller.beginAssetLoading(invalid));
+    invalid = descriptor;
+    invalid.preserve_live_sl_avatar = false;
+    assert(!controller.beginAssetLoading(invalid));
+    invalid = descriptor;
+    invalid.preserve_worn_attachments = false;
+    assert(!controller.beginAssetLoading(invalid));
+
     assert(controller.beginAssetLoading(descriptor));
     assert(!controller.isActive());
     assert(controller.activate());
