@@ -157,6 +157,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 visitor_id TEXT NOT NULL,
                 gateway_id TEXT NOT NULL REFERENCES gateways(id) ON DELETE CASCADE,
                 region_name TEXT NOT NULL,
+                region_corner TEXT NOT NULL,
                 expires_at TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
@@ -170,6 +171,9 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             db.execute("ALTER TABLE gateways ADD COLUMN sl_owner_id TEXT")
         if "rotated_at" not in gateway_columns:
             db.execute("ALTER TABLE gateways ADD COLUMN rotated_at TEXT")
+        ticket_columns = {row["name"] for row in db.execute("PRAGMA table_info(preview_tickets)").fetchall()}
+        if "region_corner" not in ticket_columns:
+            db.execute("ALTER TABLE preview_tickets ADD COLUMN region_corner TEXT")
     app = FastAPI(title="InRealm2 API", version="1.0.0")
     app.state.db_path = db_path
 
@@ -393,8 +397,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     raise HTTPException(429, detail={"code": "rate_limited", "message": "Please wait before requesting another preview"})
             raw_ticket = secrets.token_urlsafe(32)
             expires = now + timedelta(minutes=5)
-            db.execute("INSERT INTO preview_tickets(token_hash,scene_id,revision_number,visitor_id,gateway_id,region_name,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                       (digest(raw_ticket), scene["id"], scene["revision"], visitor_id, gateway["id"], body.region_name, iso(expires), iso(now)))
+            db.execute("INSERT INTO preview_tickets(token_hash,scene_id,revision_number,visitor_id,gateway_id,region_name,region_corner,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                       (digest(raw_ticket), scene["id"], scene["revision"], visitor_id, gateway["id"], body.region_name, body.region_corner, iso(expires), iso(now)))
         base_url = os.getenv("INREALM_PUBLIC_BASE_URL", "https://inrealm.example").rstrip("/")
         return {"avatar_id": visitor_id, "url": base_url + "/preview/" + raw_ticket}
 
@@ -407,8 +411,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                                 FROM preview_tickets t
                                 JOIN scenes s ON s.id=t.scene_id
                                 JOIN gateways g ON g.id=t.gateway_id AND g.revoked_at IS NULL
+                                  AND (g.rotated_at IS NULL OR t.created_at >= g.rotated_at)
                                 JOIN region_bindings b ON b.gateway_id=t.gateway_id
-                                  AND b.scene_id=t.scene_id AND b.region_name=t.region_name AND b.enabled=1
+                                  AND b.scene_id=t.scene_id AND b.region_name=t.region_name
+                                  AND b.region_corner=t.region_corner AND b.enabled=1
                                 WHERE t.token_hash=?""", (digest(ticket),)).fetchone()
             if row is None:
                 raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview link is invalid or expired"})
