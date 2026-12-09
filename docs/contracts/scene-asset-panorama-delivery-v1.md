@@ -64,7 +64,11 @@ The LSL gateway may report presence only. It is never an authorization source.
 
 - `PUT /api/v1/scenes/{sceneId}/assets/{assetPath}` — raw asset bytes; owner-only.
 - `POST /api/v1/scenes/{sceneId}/revisions` — validates manifest and snapshots referenced asset digests.
-- `GET /api/v1/sl/parcels/panorama/resolve` — authenticated exact parcel lookup.
+- `POST /api/v1/parcels/bindings` — owner-managed exact grid/region/parcel binding.
+- `GET /api/v1/parcels/bindings` — list the authenticated owner's parcel bindings.
+- `PATCH /api/v1/parcels/bindings/{bindingId}` — enable/disable a binding.
+- `POST /api/v1/parcels/bindings/{bindingId}/viewer-credential` — issue/rotate a 90-day read-only credential scoped to that parcel.
+- `POST /api/v1/sl/parcels/panorama/resolve` — resolve the exact parcel using the scoped Viewer credential and issue a short-lived asset grant.
 - Resolve response includes Scene/revision identity, panorama path/digest, binding revision, rotation/exposure and a short-lived scoped grant.
 - `GET /api/v1/delivery/assets/{grant}` — serves only the exact asset pinned by that grant.
 

@@ -9,27 +9,29 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-# Allow importing packages.scene_pack from repo root
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from .config import CORS_ORIGINS
 from .database import init_db
-from .routers import gateways, preview, scenes, sl
+from .routers import gateways, parcels, preview, scenes, sl
 from .schemas import ErrorBody, ErrorEnvelope
 
-app = FastAPI(title="InRealm2", version="0.1.0-local")
+app = FastAPI(title="InRealm2", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-InRealm-Gateway", "X-InRealm-Parcel-Token"],
 )
 
 app.include_router(scenes.router)
 app.include_router(gateways.router)
+app.include_router(parcels.router)
+app.include_router(parcels.panorama_router)
 app.include_router(sl.router)
 app.include_router(preview.router)
 
@@ -41,7 +43,6 @@ async def unhandled(request: Request, exc: Exception):
 
     if isinstance(exc, FastAPIHTTPException):
         return await http_exception_handler(request, exc)
-    # Keep contract-ish error envelope for unexpected failures
     return JSONResponse(
         status_code=500,
         content=ErrorEnvelope(
@@ -60,7 +61,6 @@ def health() -> dict:
     return {"status": "ok", "service": "inrealm2"}
 
 
-# Static assets
 VIEWER_DIR = ROOT / "web" / "viewer"
 OWNER_DIR = ROOT / "web" / "owner"
 if VIEWER_DIR.is_dir():
@@ -71,7 +71,6 @@ if OWNER_DIR.is_dir():
 
 @app.get("/preview/{ticket}")
 def preview_page(ticket: str):
-    """Serve the Three.js viewer shell. Bootstrap JSON is at GET /api/v1/preview/{ticket}."""
     index = VIEWER_DIR / "index.html"
     if not index.is_file():
         return JSONResponse({"error": "viewer not built"}, status_code=503)

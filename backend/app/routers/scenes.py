@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from ..config import MAX_ASSET_BYTES, STORAGE_DIR
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
 from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
@@ -90,6 +92,19 @@ def update_scene(
     if body.visibility is not None:
         scene.visibility = body.visibility
     if body.status is not None:
+        if body.status == "published":
+            if scene.current_revision < 1:
+                raise HTTPException(status_code=409, detail="Create a valid revision before publishing")
+            current = (
+                db.query(SceneRevision)
+                .filter(
+                    SceneRevision.scene_id == scene_id,
+                    SceneRevision.revision_number == scene.current_revision,
+                )
+                .one_or_none()
+            )
+            if current is None:
+                raise HTTPException(status_code=409, detail="Current Scene revision is missing")
         scene.status = body.status
     scene.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -177,11 +192,23 @@ async def upload_asset(
     # Basic path hygiene (full validation happens at revision time via scene_pack)
     if ".." in asset_path or asset_path.startswith("/") or "\\" in asset_path:
         raise HTTPException(status_code=400, detail="Invalid asset path")
-    data = await file.read()
+    total = 0
     try:
-        digest = storage.put_bytes(data)
-    except ValueError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
+        # Spool in memory only up to 8 MiB; larger uploads roll over to a temp file.
+        with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b", dir=STORAGE_DIR) as spool:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_ASSET_BYTES:
+                    raise HTTPException(status_code=413, detail=f"Asset exceeds {MAX_ASSET_BYTES} byte limit")
+                spool.write(chunk)
+            digest, stored_size = storage.put_file(spool)
+    finally:
+        await file.close()
+    if stored_size != total:
+        raise HTTPException(status_code=500, detail="Stored asset size mismatch")
     media = file.content_type or "application/octet-stream"
     existing = (
         db.query(Asset)
@@ -194,7 +221,7 @@ async def upload_asset(
                 scene_id=scene_id,
                 asset_path=asset_path,
                 sha256=digest,
-                size_bytes=len(data),
+                size_bytes=stored_size,
                 media_type=media,
             )
         )
@@ -203,7 +230,7 @@ async def upload_asset(
         "scene_id": scene_id,
         "asset_path": asset_path,
         "sha256": digest,
-        "size_bytes": len(data),
+        "size_bytes": stored_size,
         "media_type": media,
     }
 

@@ -83,6 +83,59 @@ class BindingOut(BaseModel):
     enabled: bool
 
 
+class ParcelBindingCreate(BaseModel):
+    grid_id: str = Field(min_length=1, max_length=128)
+    region_id: str = Field(min_length=1, max_length=64)
+    region_handle: str = Field(min_length=1, max_length=32)
+    parcel_id: str = Field(min_length=1, max_length=64)
+    parcel_local_id: int = Field(ge=0)
+    scene_id: str
+
+
+class ParcelBindingOut(BaseModel):
+    id: int
+    grid_id: str
+    region_id: str
+    region_handle: str
+    parcel_id: str
+    parcel_local_id: int
+    scene_id: str
+    enabled: bool
+    created_at: datetime
+
+
+class ParcelBindingUpdate(BaseModel):
+    enabled: bool
+
+
+class ParcelViewerCredentialOut(BaseModel):
+    binding_id: int
+    token: str
+    expires_at: datetime | None
+
+
+class ParcelPanoramaResolveRequest(BaseModel):
+    grid_id: str = Field(min_length=1, max_length=128)
+    region_id: str = Field(min_length=1, max_length=64)
+    region_handle: str = Field(min_length=1, max_length=32)
+    parcel_id: str = Field(min_length=1, max_length=64)
+    parcel_local_id: int = Field(ge=0)
+
+
+class ParcelPanoramaResolveResponse(BaseModel):
+    scene_id: str
+    revision_number: int
+    title: str
+    asset_path: str
+    sha256: str
+    size_bytes: int
+    media_type: str
+    rotation_degrees: float
+    exposure: float
+    asset_url: str
+    grant_expires_at: datetime
+
+
 class RegionPresenceRequest(BaseModel):
     region_name: str
     region_corner: str

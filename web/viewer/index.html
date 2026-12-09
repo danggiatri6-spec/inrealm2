@@ -112,20 +112,41 @@
     }
     animate();
 
-    function assetUrl(assets, path) {
-      const a = assets.find(x => x.path === path);
-      return a ? a.url : null;
+    function assetRecord(assets, path) {
+      return assets.find(x => x.path === path) || null;
+    }
+
+    async function fetchVerifiedAsset(asset) {
+      if (!asset || !asset.url || !/^[a-f0-9]{64}$/i.test(asset.sha256 || '')) {
+        throw new Error('Asset descriptor is incomplete or has an invalid SHA-256.');
+      }
+      const response = await fetch(asset.url, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Asset request failed (' + response.status + ').');
+      const bytes = await response.arrayBuffer();
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+        .map(value => value.toString(16).padStart(2, '0')).join('');
+      if (digest.toLowerCase() !== asset.sha256.toLowerCase()) {
+        throw new Error('Asset integrity check failed for ' + asset.path);
+      }
+      return bytes;
     }
 
     async function applyEnvironment(manifest, assets) {
       const env = manifest?.content?.environment;
       if (!env || env.type !== 'equirectangular' || !env.image) return;
-      const url = assetUrl(assets, env.image);
-      if (!url) return;
+      const asset = assetRecord(assets, env.image);
+      if (!asset) throw new Error('Panorama asset is missing from the authorized revision.');
+      const bytes = await fetchVerifiedAsset(asset);
+      const blobUrl = URL.createObjectURL(new Blob([bytes], { type: asset.media_type || 'image/jpeg' }));
       const loader = new THREE.TextureLoader();
-      const tex = await new Promise((resolve, reject) => {
-        loader.load(url, resolve, undefined, reject);
-      });
+      let tex;
+      try {
+        tex = await new Promise((resolve, reject) => {
+          loader.load(blobUrl, resolve, undefined, reject);
+        });
+      } finally {
+        URL.revokeObjectURL(blobUrl);
+      }
       tex.mapping = THREE.EquirectangularReflectionMapping;
       tex.colorSpace = THREE.SRGBColorSpace;
       scene.background = tex;
@@ -145,12 +166,11 @@
       const models = manifest?.content?.models || [];
       const loader = new GLTFLoader();
       for (const m of models) {
-        const url = assetUrl(assets, m.asset);
-        if (!url) continue;
+        const asset = assetRecord(assets, m.asset);
+        if (!asset) throw new Error('Model asset is missing from the authorized revision: ' + m.asset);
         try {
-          const gltf = await new Promise((resolve, reject) => {
-            loader.load(url, resolve, undefined, reject);
-          });
+          const bytes = await fetchVerifiedAsset(asset);
+          const gltf = await loader.parseAsync(bytes, '');
           const obj = gltf.scene;
           if (Array.isArray(m.position) && m.position.length === 3) {
             obj.position.fromArray(m.position);

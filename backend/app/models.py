@@ -116,6 +116,53 @@ class RegionBinding(Base):
     scene: Mapped[Scene] = relationship(back_populates="bindings")
 
 
+class ParcelBinding(Base):
+    """Exact SL parcel identity mapped to a published InRealm Scene."""
+
+    __tablename__ = "parcel_bindings"
+    __table_args__ = (
+        UniqueConstraint(
+            "grid_id", "region_id", "region_handle", "parcel_id", "parcel_local_id",
+            name="uq_sl_parcel_identity",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    grid_id: Mapped[str] = mapped_column(String(128))
+    region_id: Mapped[str] = mapped_column(String(64))
+    region_handle: Mapped[str] = mapped_column(String(32))
+    parcel_id: Mapped[str] = mapped_column(String(64))
+    parcel_local_id: Mapped[int] = mapped_column(Integer)
+    scene_id: Mapped[str] = mapped_column(ForeignKey("scenes.id"), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ParcelViewerCredential(Base):
+    """Revocable read-only credential scoped to one exact parcel binding."""
+
+    __tablename__ = "parcel_viewer_credentials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    binding_id: Mapped[int] = mapped_column(ForeignKey("parcel_bindings.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ParcelAssetGrantBinding(Base):
+    """Connect a short-lived asset grant to the parcel credential that authorized it."""
+
+    __tablename__ = "parcel_asset_grant_bindings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    grant_id: Mapped[str] = mapped_column(ForeignKey("asset_grants.id"), unique=True, index=True)
+    binding_id: Mapped[int] = mapped_column(ForeignKey("parcel_bindings.id"), index=True)
+    credential_id: Mapped[int] = mapped_column(ForeignKey("parcel_viewer_credentials.id"), index=True)
+
+
 class PreviewTicket(Base):
     __tablename__ = "preview_tickets"
 

@@ -30,7 +30,7 @@
     <label>API base</label>
     <input id="base" value="http://127.0.0.1:8000" />
     <label>Owner API key</label>
-    <input id="key" value="dev-owner-key-change-me" />
+    <input id="key" type="password" autocomplete="off" placeholder="Paste the generated Owner API key" />
     <button onclick="listScenes()">List scenes</button>
     <button class="secondary" onclick="createScene()">Create scene</button>
   </div>
@@ -52,6 +52,50 @@
     <button onclick="setStatus()">Update status</button>
     <button class="secondary" onclick="createGateway()">Create gateway</button>
     <button class="secondary" onclick="bindGateway()">Bind gateway → scene</button>
+    <label>SL region name</label>
+    <input id="regionName" value="Local" />
+    <label>SL region corner (llGetRegionCorner)</label>
+    <input id="regionCorner" value="<0, 0, 0>" />
+  </div>
+
+  <div class="card">
+    <h2>Exact SL parcel binding</h2>
+    <p class="muted">Use the stable grid/region/parcel identity supplied by the native Viewer integration. Region display name alone is not an authorization key.</p>
+    <label>Grid ID</label><input id="gridId" placeholder="Use the grid ID reported by the native Viewer" />
+    <label>Region UUID</label><input id="regionId" placeholder="region UUID" />
+    <label>Region handle (hex U64)</label><input id="regionHandle" placeholder="hexadecimal region handle" />
+    <label>Parcel UUID</label><input id="parcelId" placeholder="parcel UUID" />
+    <label>Parcel local ID</label><input id="parcelLocalId" type="number" min="0" value="0" />
+    <button onclick="createParcelBinding()">Bind exact parcel to Scene</button>
+    <button class="secondary" onclick="listParcelBindings()">List parcel bindings</button>
+    <label>Binding ID (from create/list response)</label><input id="parcelBindingId" type="number" min="1" placeholder="binding ID" />
+    <button onclick="rotateViewerCredential()">Issue / rotate native Viewer credential</button>
+    <p class="muted">The token is shown once. Copy it into the native Viewer InRealm settings; rotating or disabling the binding invalidates the previous token.</p>
+  </div>
+
+  <div class="card">
+    <h2>Scene assets and revision</h2>
+    <label>Asset path (relative to Scene Pack root)</label>
+    <input id="assetPath" value="assets/environment/panorama.jpg" />
+    <label>Asset file</label>
+    <input id="assetFile" type="file" />
+    <button onclick="uploadAsset()">Upload asset</button>
+    <label>Revision manifest JSON</label>
+    <textarea id="manifest" rows="12" style="width:100%;font:12px ui-monospace,monospace;">{
+  "format": "inrealm-scene-pack",
+  "formatVersion": 1,
+  "scene": { "id": "SCENE_ID", "title": "Scene title" },
+  "content": {
+    "environment": {
+      "type": "equirectangular",
+      "image": "assets/environment/panorama.jpg",
+      "rotationDegrees": 0,
+      "exposure": 1
+    },
+    "models": []
+  }
+}</textarea>
+    <button onclick="createRevision()">Save revision</button>
   </div>
 
   <div class="card">
@@ -87,6 +131,59 @@
       if (j.id) document.getElementById('sceneId').value = j.id;
       log(j);
     }
+    async function createParcelBinding() {
+      const payload = {
+        grid_id: document.getElementById('gridId').value,
+        region_id: document.getElementById('regionId').value,
+        region_handle: document.getElementById('regionHandle').value,
+        parcel_id: document.getElementById('parcelId').value,
+        parcel_local_id: Number(document.getElementById('parcelLocalId').value),
+        scene_id: document.getElementById('sceneId').value
+      };
+      const r = await fetch(base() + '/api/v1/parcels/bindings', {
+        method: 'POST', headers: headers(), body: JSON.stringify(payload)
+      });
+      log(await r.json());
+    }
+    async function listParcelBindings() {
+      const r = await fetch(base() + '/api/v1/parcels/bindings', { headers: headers(false) });
+      const data = await r.json();
+      log(data);
+      if (Array.isArray(data) && data.length) document.getElementById('parcelBindingId').value = data[0].id;
+    }
+    async function rotateViewerCredential() {
+      const id = document.getElementById('parcelBindingId').value;
+      if (!id) return log('Enter a parcel binding ID first.');
+      const r = await fetch(base() + '/api/v1/parcels/bindings/' + encodeURIComponent(id) + '/viewer-credential', {
+        method: 'POST', headers: headers(false)
+      });
+      log(await r.json());
+    }
+    async function uploadAsset() {
+      const id = document.getElementById('sceneId').value;
+      const path = document.getElementById('assetPath').value;
+      const file = document.getElementById('assetFile').files[0];
+      if (!id || !path || !file) return log('Select a Scene, asset path, and file first.');
+      const form = new FormData();
+      form.append('file', file);
+      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' + path.split('/').map(encodeURIComponent).join('/'), {
+        method: 'PUT',
+        headers: { 'X-API-Key': document.getElementById('key').value },
+        body: form
+      });
+      log(await r.json());
+    }
+    async function createRevision() {
+      const id = document.getElementById('sceneId').value;
+      if (!id) return log('Create or select a Scene first.');
+      try {
+        const manifest = JSON.parse(document.getElementById('manifest').value.replaceAll('SCENE_ID', id));
+        const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
+          method: 'POST', headers: headers(), body: JSON.stringify({ manifest })
+        });
+        log(await r.json());
+      } catch (e) { log('Manifest error: ' + e.message); }
+    }
     async function setStatus() {
       const id = document.getElementById('sceneId').value;
       const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id), {
@@ -111,7 +208,8 @@
         body: JSON.stringify({
           gateway_id: document.getElementById('gatewayId').value,
           scene_id: document.getElementById('sceneId').value,
-          region_name: 'Local',
+          region_name: document.getElementById('regionName').value,
+          region_corner: document.getElementById('regionCorner').value,
           enabled: true
         })
       });
@@ -125,8 +223,8 @@
           'X-InRealm-Gateway': document.getElementById('gatewayToken').value
         },
         body: JSON.stringify({
-          region_name: 'Local',
-          region_corner: '<0,0,0>',
+          region_name: document.getElementById('regionName').value,
+          region_corner: document.getElementById('regionCorner').value,
           gateway_owner_id: '00000000-0000-0000-0000-000000000000',
           avatar_id: '11111111-1111-1111-1111-111111111111'
         })
