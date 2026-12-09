@@ -11,6 +11,7 @@ from packages.scene_pack.inrealm_scene_pack import (
     export_pack,
     import_pack,
     validate_manifest,
+    _validate_asset_bytes,
 )
 
 
@@ -131,6 +132,18 @@ class ScenePackTests(unittest.TestCase):
                 import_pack(archive, destination)
             self.assertEqual((destination / "keep.txt").read_text(), "keep")
 
+
+    def test_environment_image_signatures_use_real_binary_bytes(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+        jpeg = b"\xff\xd8\xff\xd9"
+        _validate_asset_bytes("assets/environment/sky.png", png)
+        _validate_asset_bytes("assets/environment/sky.jpg", jpeg)
+
+    def test_environment_image_signatures_reject_escaped_text(self):
+        with self.assertRaises(ScenePackError):
+            _validate_asset_bytes("assets/environment/sky.png", b"\\x89PNG\\r\\n\\x1a\\n")
+        with self.assertRaises(ScenePackError):
+            _validate_asset_bytes("assets/environment/sky.jpg", b"\\xff\\xd8")
 
 if __name__ == "__main__":
     unittest.main()
