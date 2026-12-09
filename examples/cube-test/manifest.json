@@ -1,0 +1,36 @@
+{
+  "format": "inrealm-scene-pack",
+  "formatVersion": 1,
+  "scene": {
+    "id": "scene_cube_test",
+    "title": "InRealm Cube Test",
+    "description": "Minimal static glTF cube for validating Scene Pack import and read-only preview.",
+    "createdAt": "2026-12-09T00:00:00Z",
+    "updatedAt": "2026-12-09T00:00:00Z"
+  },
+  "content": {
+    "models": [
+      {
+        "id": "test_cube",
+        "name": "Blue Test Cube",
+        "asset": "assets/models/cube.gltf",
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    ]
+  }
+}
