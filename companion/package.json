@@ -1,0 +1,27 @@
+{
+  "name": "inrealm-companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "InRealm external 3D renderer proof of concept",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "dist:win": "electron-builder --win portable",
+    "pack": "electron-builder --dir"
+  },
+  "dependencies": {
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "electron": "^39.2.7",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.inrealm.companion",
+    "productName": "InRealm Companion",
+    "files": ["src/**/*", "assets/**/*", "package.json"],
+    "win": { "target": ["portable"] },
+    "artifactName": "InRealm-Companion-${version}-${arch}.${ext}"
+  }
+}
