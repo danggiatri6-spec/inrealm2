@@ -68,6 +68,9 @@
     <label>Parcel local ID</label><input id="parcelLocalId" type="number" min="0" value="0" />
     <button onclick="createParcelBinding()">Bind exact parcel to Scene</button>
     <button class="secondary" onclick="listParcelBindings()">List parcel bindings</button>
+    <label>Binding ID (from create/list response)</label><input id="parcelBindingId" type="number" min="1" placeholder="binding ID" />
+    <button onclick="rotateViewerCredential()">Issue / rotate native Viewer credential</button>
+    <p class="muted">The token is shown once. Copy it into the native Viewer InRealm settings; rotating or disabling the binding invalidates the previous token.</p>
   </div>
 
   <div class="card">
@@ -144,6 +147,16 @@
     }
     async function listParcelBindings() {
       const r = await fetch(base() + '/api/v1/parcels/bindings', { headers: headers(false) });
+      const data = await r.json();
+      log(data);
+      if (Array.isArray(data) && data.length) document.getElementById('parcelBindingId').value = data[0].id;
+    }
+    async function rotateViewerCredential() {
+      const id = document.getElementById('parcelBindingId').value;
+      if (!id) return log('Enter a parcel binding ID first.');
+      const r = await fetch(base() + '/api/v1/parcels/bindings/' + encodeURIComponent(id) + '/viewer-credential', {
+        method: 'POST', headers: headers(false)
+      });
       log(await r.json());
     }
     async function uploadAsset() {
