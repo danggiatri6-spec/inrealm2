@@ -219,6 +219,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             CREATE TABLE IF NOT EXISTS panorama_delivery_grants (
                 token_hash TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL,
+                binding_id TEXT NOT NULL,
+                binding_revision INTEGER NOT NULL,
                 scene_id TEXT NOT NULL,
                 revision_number INTEGER NOT NULL,
                 asset_path TEXT NOT NULL,
@@ -585,10 +587,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 raw_grant = secrets.token_urlsafe(32)
                 expires = utcnow() + timedelta(minutes=5)
                 db.execute("""INSERT INTO panorama_delivery_grants
-                    (token_hash,user_id,scene_id,revision_number,asset_path,sha256,expires_at,created_at)
-                    VALUES(?,?,?,?,?,?,?,?)""",
-                    (digest(raw_grant), owner_id, row["scene_id"], row["current_revision"],
-                     asset["asset_path"], asset["sha256"], iso(expires), iso(utcnow())))
+                    (token_hash,user_id,binding_id,binding_revision,scene_id,revision_number,asset_path,sha256,expires_at,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (digest(raw_grant), owner_id, row["id"], row["revision"], row["scene_id"],
+                     row["current_revision"], asset["asset_path"], asset["sha256"], iso(expires), iso(utcnow())))
                 asset_delivery = {"status": "ready", "assetPath": asset["asset_path"],
                     "sha256": asset["sha256"], "sizeBytes": asset["size_bytes"],
                     "mediaType": asset["media_type"], "grant": raw_grant,
@@ -607,6 +609,8 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 JOIN scene_revision_assets a ON a.scene_id=g.scene_id
                     AND a.revision_number=g.revision_number AND a.asset_path=g.asset_path
                     AND a.sha256=g.sha256
+                JOIN parcel_panorama_bindings b ON b.id=g.binding_id
+                    AND b.active=1 AND b.revision=g.binding_revision AND b.scene_id=g.scene_id
                 WHERE g.token_hash=?""", (digest(grant),)).fetchone()
             if row is None or row["user_id"] != owner_id:
                 raise HTTPException(404, detail={"code": "grant_not_found", "message": "Asset grant is invalid"})
