@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compile lifecycle regression test
         run: |
-          g++ -std=c++14 -Wall -Wextra -Werror \
+          g++ -std=c++14 -Wall -Wextra -Werror -I integrations/secondlife/viewer \
             integrations/secondlife/viewer/inrealm_presentation_controller.cpp \
             tests/viewer_presentation/test_inrealm_presentation_controller.cpp \
             -o /tmp/inrealm-presentation-test
