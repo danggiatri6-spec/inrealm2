@@ -123,6 +123,39 @@ class BackendApiTests(unittest.TestCase):
         response = self.client.get(f"/api/v1/scenes/{scene_id}", headers=self.auth)
         self.assertEqual(response.status_code, 404)
 
+
+    def test_presence_rate_limit(self):
+        scene_id = self.create_published_scene()
+        gateway = self.client.post("/api/v1/sl/gateways", headers=self.auth, json={"sl_owner_id": SL_OWNER}).json()
+        self.client.put(f"/api/v1/sl/gateways/{gateway['gatewayId']}/binding", headers=self.auth, json={
+            "scene_id": scene_id, "region_name": "Example Region", "region_corner": "<0, 0, 0>"
+        })
+        headers = {"X-InRealm-Gateway": gateway["gatewayToken"]}
+        payload = {"region_name": "Example Region", "region_corner": "<0, 0, 0>",
+                   "gateway_owner_id": SL_OWNER, "avatar_id": VISITOR}
+        self.assertEqual(self.client.post("/api/v1/sl/region-presence", headers=headers, json=payload).status_code, 200)
+        limited = self.client.post("/api/v1/sl/region-presence", headers=headers, json=payload)
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.json()["error"]["code"], "rate_limited")
+
+    def test_region_binding_change_invalidates_old_ticket(self):
+        first_scene = self.create_published_scene()
+        second_scene = self.create_published_scene()
+        gateway = self.client.post("/api/v1/sl/gateways", headers=self.auth, json={"sl_owner_id": SL_OWNER}).json()
+        gateway_id = gateway["gatewayId"]
+        self.client.put(f"/api/v1/sl/gateways/{gateway_id}/binding", headers=self.auth, json={
+            "scene_id": first_scene, "region_name": "Example Region", "region_corner": "<0, 0, 0>"
+        })
+        presence = self.client.post("/api/v1/sl/region-presence", headers={"X-InRealm-Gateway": gateway["gatewayToken"]}, json={
+            "region_name": "Example Region", "region_corner": "<0, 0, 0>",
+            "gateway_owner_id": SL_OWNER, "avatar_id": VISITOR
+        })
+        preview_path = urlparse(presence.json()["url"]).path
+        self.client.put(f"/api/v1/sl/gateways/{gateway_id}/binding", headers=self.auth, json={
+            "scene_id": second_scene, "region_name": "Example Region", "region_corner": "<0, 0, 0>"
+        })
+        self.assertEqual(self.client.get(preview_path).status_code, 404)
+
     def test_private_scene_cannot_be_exposed_by_region_gateway(self):
         scene_id = self.create_published_scene(visibility="private")
         gateway = self.client.post("/api/v1/sl/gateways", headers=self.auth, json={"sl_owner_id": SL_OWNER}).json()
