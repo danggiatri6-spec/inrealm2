@@ -139,6 +139,19 @@ class ParcelBinding(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ParcelViewerCredential(Base):
+    """Revocable read-only credential scoped to one exact parcel binding."""
+
+    __tablename__ = "parcel_viewer_credentials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    binding_id: Mapped[int] = mapped_column(ForeignKey("parcel_bindings.id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PreviewTicket(Base):
     __tablename__ = "preview_tickets"
 
