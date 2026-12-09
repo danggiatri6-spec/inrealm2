@@ -119,3 +119,68 @@ Use a dedicated Gateway credential with rotation/revocation and narrow binding s
 - Asset upload branch: https://github.com/danggiatri6-spec/inrealm/tree/feat/creator-asset-upload-v1
 - Username/password auth branch: https://github.com/danggiatri6-spec/inrealm/tree/feat/username-password-auth-v1
 - Skybox binding branch: https://github.com/danggiatri6-spec/inrealm/tree/feat/skybox-world-bindings-v1
+
+
+## 9. Repository audit findings (2026-12-09)
+
+The following facts were verified against the current `inrealm/main` and feature branch file contents.
+
+### 9.1 Migration runner semantics: numeric-prefix duplicates are not ledger collisions
+
+`internal/platform/migrate.go` in `inrealm/main`:
+- embeds every `migrations/*.sql` file;
+- sorts filenames lexicographically;
+- uses the complete filename (including `.sql`) as the `schema_migrations.version` primary key;
+- applies each migration and inserts its filename ledger row in one transaction;
+- serializes concurrent migration runs with a PostgreSQL advisory lock.
+
+Therefore `021_password_credentials.sql` and `021_world_skybox_bindings.sql` are distinct migration versions, as are `023_creator_asset_versions.sql` and `023_scene_claim_keys.sql`. They are **not** duplicate ledger keys. Lexical order is deterministic:
+1. `021_password_credentials.sql`
+2. `021_world_skybox_bindings.sql`
+3. `022_creator_scene_projects.sql`
+4. `023_creator_asset_versions.sql`
+5. `023_scene_claim_keys.sql`
+6. `024_customer_scene_deployments.sql`
+7. `025_deployment_runtime_scope.sql`
+
+The shared numeric prefixes are a naming/maintenance hazard, not a demonstrated runtime collision. Do not rename a migration after it has been applied: the ledger keys by full filename, so renaming would cause the renamed SQL to be treated as a new migration and re-executed. For future migrations use a single globally increasing sequence and preserve all released filenames.
+
+### 9.2 Branch ancestry and integration order
+
+GitHub compare results:
+- `feat/creator-asset-upload-v1` is 8 commits ahead of `feat/creator-scene-save-as-v1`, with no commits behind; its delta adds `creator_assets.go`, tests, and extends Creator wiring/docs.
+- `feat/creator-deterministic-manifest-v1` is 1 commit ahead of `feat/creator-scene-save-as-v1`, with no commits behind; its delta adds `internal/scenedelivery/manifest_builder.go` and tests and revises the build contract.
+- `feat/username-password-auth-v1` is 11 commits ahead and 2 behind `main`; it adds the password credential migration, handler, integration test and registration in `cmd/inrealm/main.go`.
+- `feat/skybox-world-bindings-v1` is 19 commits ahead and 4 behind `main`; it adds the Skybox binding migration, store, integration test, OpenAPI and route registration.
+- `feat/sl-cache-bridge-v1` contributes only a documentation file in its one-commit ahead delta; it is not a backend asset-ingestion implementation and must not be used to justify SL cache transfer.
+
+The Creator asset and deterministic-manifest branches are sibling increments based on the Save As branch, not a single linear branch. Integrate both deltas into one reviewed backend line; do not choose one and discard the other.
+
+### 9.3 Existing authentication distinction
+
+The current `inrealm/main` already has OIDC identity, opaque sessions, refresh/logout, and native Viewer device authorization support. The username/password feature branch adds first-party username/password registration/login and a migration that makes email optional for password-only users. It should be integrated as an additional authentication method, not as a replacement for OIDC or the existing session system.
+
+The branch initializes the SQL session store for password login and then uses the same opaque session infrastructure. Preserve the current OIDC/device authorization routes and session refresh/revocation behavior when integrating.
+
+### 9.4 Existing delivery and Creator foundations
+
+The current `inrealm/main` already registers world catalog, published Scene Packages, short-lived Scene Download Grants, upload quarantine intake (when configured), and the private delivery-origin architecture documented in README. Creator source projects, immutable Creator assets, claim keys, customer deployments and deterministic manifest building are feature-branch increments and are not all present in `main`.
+
+The Scene Package grant/origin path is the correct delivery boundary for the Viewer. Do not build a second asset server or store private storage URLs in InRealm2.
+
+### 9.5 Product-specific gap: parcel panorama binding
+
+The existing Skybox feature branch models a registered SL object plus a region-local 3D bounding volume and resolves by grid, region UUID/handle and coordinates. It is not yet the exact parcel-identity contract required by InRealm2's parcel-triggered panorama presentation.
+
+Keep the existing volume API backward compatible. Add a separate parcel-binding/presentation mode that resolves by grid + region UUID/handle + stable parcel identity, maps to a published package, and returns a minimal presentation descriptor. Confirm which parcel identifier is reliably available from the target SL grid and Viewer before freezing the schema.
+
+### 9.6 Recommended backend integration sequence
+
+1. Rebase/merge the password-auth branch onto the current backend integration line while preserving current OIDC/device auth and session routes.
+2. Integrate the Creator Save As base, then the asset-upload delta, then deterministic-manifest delta. Verify the full migration set and all test suites together.
+3. Integrate the Skybox binding feature after checking its four-commit divergence from current `main`; retain the volume binding API.
+4. Add parcel-scoped presentation binding and Viewer descriptor endpoints in the backend repository itself, not as a duplicate backend in InRealm2.
+5. Add authorization tests proving gateway presence cannot grant private-scene access and Viewer descriptor resolution rechecks package entitlement.
+6. Only then implement the matching InRealm2 Viewer bootstrap client against the finalized OpenAPI contract.
+
+No feature branch was merged by this audit. No database migration was executed and no Go test suite was run as part of this repository review.
