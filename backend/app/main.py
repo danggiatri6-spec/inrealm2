@@ -31,6 +31,7 @@ app.add_middleware(
 app.include_router(scenes.router)
 app.include_router(gateways.router)
 app.include_router(parcels.router)
+app.include_router(parcels.panorama_router)
 app.include_router(sl.router)
 app.include_router(preview.router)
 
