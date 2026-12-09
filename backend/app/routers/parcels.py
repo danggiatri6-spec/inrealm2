@@ -114,6 +114,12 @@ def update_parcel_binding(
     if not row:
         raise HTTPException(status_code=404, detail="Parcel binding not found")
     row.enabled = body.enabled
+    if not body.enabled:
+        for credential in db.query(ParcelViewerCredential).filter(
+            ParcelViewerCredential.binding_id == row.id,
+            ParcelViewerCredential.revoked.is_(False),
+        ):
+            credential.revoked = True
     db.commit()
     db.refresh(row)
     return _out(row)
