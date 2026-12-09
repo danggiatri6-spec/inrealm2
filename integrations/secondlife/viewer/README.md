@@ -34,6 +34,25 @@ The reference panorama renderer is currently implemented in LLDrawPoolWLSky::ren
 
 The reference visibility hooks are in pipeline.cpp and hybridworld_viewer_bridge.cpp. Port them only after mapping the actual Viewer object ownership and all render/picking paths. Keep the live SL Avatar and its worn attachments on the normal SL pipeline.
 
+## Current backend descriptor contract
+
+The native Viewer resolves the exact parcel tuple against:
+
+`GET /api/v1/sl/parcels/panorama/resolve?grid_id=...&region_id=...&region_handle=...&parcel_id=...`
+
+For a private Scene, send the InRealm account's `Authorization: Bearer` credential. Public/unlisted published Scenes can resolve without it. Do not send an SL avatar UUID as account authentication.
+
+Only proceed when `assetDelivery.status == "ready"`. Map:
+- `sceneId` → `PresentationDescriptor::scene_id`
+- `assetDelivery.panoramaAssetUri` → `panorama_asset_uri`
+- `manifest.scene` and parcel identity → local presentation metadata
+- `manifest.content.environment.rotationDegrees` → `panorama_rotation_degrees`
+- `manifest.content.environment.exposure` → `exposure`
+
+The backend grant expires after two minutes and is invalidated when the binding is disabled, deleted, or revised. Fetch referenced files only through the returned HTTPS grant URL. Never persist the grant, log it, or substitute a publisher-supplied origin URL. If the status is `assets_not_uploaded` or `unsupported_scene`, fail closed and retain normal SL rendering.
+
+**Remaining native integration work:** implement the Viewer HTTP request/authentication, parse the descriptor, download/decode the texture asynchronously, upload/bind it on the render thread, and wire region/parcel/disconnect lifecycle callbacks. The current controller remains a lifecycle validator; it does not yet perform network or GPU operations.
+
 ## Integration contract
 
 - The normal SL Viewer camera remains authoritative.
