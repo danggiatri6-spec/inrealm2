@@ -12,7 +12,10 @@ from sqlalchemy.orm import Session
 from .. import storage
 from ..config import ASSET_GRANT_TTL
 from ..database import get_db
-from ..models import (\n    AssetGrant, ParcelAssetGrantBinding, ParcelBinding, ParcelViewerCredential,\n    PreviewTicket, RevisionAsset, Scene, SceneRevision,\n)
+from ..models import (
+    AssetGrant, ParcelAssetGrantBinding, ParcelBinding, ParcelViewerCredential,
+    PreviewTicket, RevisionAsset, Scene, SceneRevision,
+)
 from ..schemas import PreviewBootstrap
 from ..security import hash_token, new_opaque_id
 
