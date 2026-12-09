@@ -232,7 +232,7 @@ async function start(): Promise<void> {
     return;
   }
 
-  const match = window.location.pathname.match(/^\\/preview\\/([^/]+)\\/?$/);
+  const match = window.location.pathname.match(/^\/preview\/([^/]+)\/?$/);
   if (!match) {
     showError("Open an InRealm visitor preview link to view a Scene.");
     return;
