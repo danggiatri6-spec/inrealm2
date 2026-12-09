@@ -43,7 +43,7 @@ Health check: GET /health
 5. Bind the gateway to the published Scene and exact region name/corner.
 6. Configure the returned gateway token in the LSL script.
 7. POST /api/v1/sl/region-presence returns a short-lived preview URL.
-8. GET /preview/{ticket} returns a read-only preview bootstrap payload.
+8. The visitor opens the web app route /preview/{ticket}; the web app fetches GET /api/v1/preview/{ticket} for the read-only bootstrap payload.
 
 ## Known prototype limits
 
