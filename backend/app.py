@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import mimetypes
 import os
 import secrets
+import shutil
+import tempfile
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -13,11 +16,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from packages.scene_pack.inrealm_scene_pack import ScenePackError, validate_manifest as validate_scene_pack_manifest
+from packages.scene_pack.inrealm_scene_pack import ScenePackError, import_pack as import_scene_pack, validate_manifest as validate_scene_pack_manifest
 
 
 def utcnow() -> datetime:
@@ -331,6 +334,62 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             updated = owned_scene(db, scene_id, owner_id)
         return dict(updated)
 
+
+    @app.post("/api/v1/scenes/{scene_id}/revisions/{revision_number}/pack", status_code=201)
+    async def upload_scene_pack(scene_id: str, revision_number: int, request: Request,
+                                owner_id: str = Depends(get_user)):
+        """Attach a validated immutable Scene Pack archive to an existing revision."""
+        content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if content_type not in ("application/zip", "application/vnd.inrealm.scene-pack+zip"):
+            raise HTTPException(415, detail={"code": "unsupported_media_type", "message": "Upload a ZIP Scene Pack"})
+        asset_root = Path(os.getenv("INREALM_ASSET_ROOT", str(Path(db_path).resolve().parent / "scene-assets"))).resolve()
+        asset_root.mkdir(parents=True, exist_ok=True)
+        target = (asset_root / scene_id / str(revision_number)).resolve()
+        if asset_root not in target.parents:
+            raise HTTPException(400, detail={"code": "invalid_scene_path", "message": "Invalid Scene revision path"})
+        with db_session() as db:
+            scene = db.execute("SELECT id FROM scenes WHERE id=? AND owner_id=?", (scene_id, owner_id)).fetchone()
+            revision = db.execute("SELECT manifest_json FROM scene_revisions WHERE scene_id=? AND revision_number=?",
+                                  (scene_id, revision_number)).fetchone()
+        if scene is None or revision is None:
+            raise HTTPException(404, detail={"code": "not_found", "message": "Scene revision not found"})
+        if target.exists():
+            raise HTTPException(409, detail={"code": "pack_already_uploaded", "message": "Scene revision assets are immutable once uploaded"})
+        max_upload = 256 * 1024 * 1024
+        declared_length = request.headers.get("content-length")
+        if declared_length:
+            try:
+                if int(declared_length) > max_upload:
+                    raise HTTPException(413, detail={"code": "pack_too_large", "message": "Scene Pack exceeds 256 MiB"})
+            except ValueError:
+                raise HTTPException(400, detail={"code": "invalid_content_length", "message": "Invalid Content-Length"})
+        with tempfile.TemporaryDirectory(dir=str(asset_root.parent)) as temporary:
+            temporary_path = Path(temporary)
+            archive_path = temporary_path / "upload.inrealm"
+            size = 0
+            with archive_path.open("wb") as output:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > max_upload:
+                        raise HTTPException(413, detail={"code": "pack_too_large", "message": "Scene Pack exceeds 256 MiB"})
+                    output.write(chunk)
+            extracted = temporary_path / "extracted"
+            try:
+                imported_manifest = import_scene_pack(archive_path, extracted)
+            except ScenePackError as exc:
+                raise HTTPException(422, detail={"code": "invalid_scene_pack", "message": str(exc)}) from exc
+            expected_manifest = json.loads(revision["manifest_json"])
+            if imported_manifest != expected_manifest:
+                raise HTTPException(422, detail={"code": "revision_manifest_mismatch", "message": "Uploaded pack manifest must exactly match the saved revision"})
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.replace(extracted, target)
+            except FileExistsError:
+                raise HTTPException(409, detail={"code": "pack_already_uploaded", "message": "Scene revision assets are immutable once uploaded"})
+        refs = validate_scene_pack_manifest(imported_manifest)
+        return {"sceneId": scene_id, "revision": revision_number, "assetCount": len(refs),
+                "status": "stored", "immutable": True}
+
     @app.post("/api/v1/scenes/{scene_id}/revisions", status_code=201)
     def save_revision(scene_id: str, body: RevisionCreate, owner_id: str = Depends(get_user)):
         with db_session() as db:
@@ -550,7 +609,45 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview content is unavailable"})
         return {"mode": "read-only-preview", "sceneId": row["scene_id"], "title": row["title"],
                 "description": row["description"], "manifest": json.loads(revision["manifest_json"]),
-                "expiresAt": row["expires_at"], "ticketScope": "read-only-scene-preview"}
+                "expiresAt": row["expires_at"], "ticketScope": "read-only-scene-preview",
+                "assetBaseUrl": f"/api/v1/preview/{ticket}/assets/"}
+
+    @app.get("/api/v1/preview/{ticket}/assets/{asset_path:path}")
+    def fetch_preview_asset(ticket: str, asset_path: str, response: Response):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        with db_session() as db:
+            row = db.execute("""SELECT t.*,s.visibility,s.status
+                                FROM preview_tickets t
+                                JOIN scenes s ON s.id=t.scene_id
+                                JOIN gateways g ON g.id=t.gateway_id AND g.revoked_at IS NULL
+                                  AND (g.rotated_at IS NULL OR t.created_at >= g.rotated_at)
+                                JOIN region_bindings b ON b.gateway_id=t.gateway_id
+                                  AND b.scene_id=t.scene_id AND b.region_name=t.region_name
+                                  AND b.region_corner=t.region_corner AND b.enabled=1
+                                WHERE t.token_hash=?""", (digest(ticket),)).fetchone()
+            if row is None or row["status"] != "published" or row["visibility"] not in ("public", "unlisted"):
+                raise HTTPException(404, detail={"code": "asset_not_found", "message": "Preview asset is unavailable"})
+            expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
+            if utcnow() >= expires:
+                raise HTTPException(404, detail={"code": "asset_not_found", "message": "Preview asset is unavailable"})
+            revision = db.execute("SELECT manifest_json FROM scene_revisions WHERE scene_id=? AND revision_number=?",
+                                  (row["scene_id"], row["revision_number"])).fetchone()
+            if revision is None:
+                raise HTTPException(404, detail={"code": "asset_not_found", "message": "Preview asset is unavailable"})
+        manifest = json.loads(revision["manifest_json"])
+        try:
+            refs = validate_scene_pack_manifest(manifest)
+        except ScenePackError:
+            raise HTTPException(404, detail={"code": "asset_not_found", "message": "Preview asset is unavailable"})
+        if asset_path not in refs:
+            raise HTTPException(404, detail={"code": "asset_not_found", "message": "Preview asset is unavailable"})
+        asset_root = Path(os.getenv("INREALM_ASSET_ROOT", str(Path(db_path).resolve().parent / "scene-assets"))).resolve()
+        target = (asset_root / row["scene_id"] / str(row["revision_number"]) / asset_path).resolve()
+        if asset_root not in target.parents or not target.is_file():
+            raise HTTPException(404, detail={"code": "asset_not_found", "message": "Preview asset is unavailable"})
+        media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        return FileResponse(target, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
 
     return app
 
