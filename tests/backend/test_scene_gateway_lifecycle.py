@@ -172,6 +172,49 @@ class BackendLifecycleTests(unittest.TestCase):
         self.assertEqual(second_bootstrap.status_code, 404, second_bootstrap.text)
 
 
+    def test_exact_parcel_binding_is_unique_and_reactivatable(self):
+        scene = self.client.post(
+            "/api/v1/scenes",
+            headers=self.owner_headers(),
+            json={"title": "Parcel Scene"},
+        )
+        self.assertEqual(scene.status_code, 201, scene.text)
+        payload = {
+            "grid_id": "secondlife-main",
+            "region_id": "11111111-1111-1111-1111-111111111111",
+            "region_handle": "0x1000200000000",
+            "parcel_id": "22222222-2222-2222-2222-222222222222",
+            "parcel_local_id": 17,
+            "scene_id": scene.json()["id"],
+        }
+        first = self.client.post(
+            "/api/v1/parcels/bindings",
+            headers=self.owner_headers(),
+            json=payload,
+        )
+        self.assertEqual(first.status_code, 201, first.text)
+        duplicate = self.client.post(
+            "/api/v1/parcels/bindings",
+            headers=self.owner_headers(),
+            json=payload,
+        )
+        self.assertEqual(duplicate.status_code, 409, duplicate.text)
+
+        disabled = self.client.patch(
+            f"/api/v1/parcels/bindings/{first.json()['id']}",
+            headers=self.owner_headers(),
+            json={"enabled": False},
+        )
+        self.assertEqual(disabled.status_code, 200, disabled.text)
+        reactivated = self.client.post(
+            "/api/v1/parcels/bindings",
+            headers=self.owner_headers(),
+            json=payload,
+        )
+        self.assertEqual(reactivated.status_code, 201, reactivated.text)
+        self.assertEqual(reactivated.json()["id"], first.json()["id"])
+
+
     def test_lsl_gateway_cannot_preview_private_scene(self):
         scene = self.client.post(
             "/api/v1/scenes",
