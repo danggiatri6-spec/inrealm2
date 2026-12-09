@@ -1,14 +1,18 @@
 """Owner-managed exact SL parcel to Scene bindings."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+import json
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..config import ASSET_GRANT_TTL
 from ..database import get_db
-from ..models import ParcelBinding, Scene
-from ..schemas import ParcelBindingCreate, ParcelBindingOut, ParcelBindingUpdate
-from ..security import require_owner
+from ..models import AssetGrant, ParcelBinding, ParcelViewerCredential, RevisionAsset, Scene, SceneRevision
+from ..schemas import (\n    ParcelBindingCreate, ParcelBindingOut, ParcelBindingUpdate,\n    ParcelPanoramaResolveRequest, ParcelPanoramaResolveResponse, ParcelViewerCredentialOut,\n)
+from ..security import hash_token, new_opaque_id, require_owner
 
 router = APIRouter(prefix="/api/v1/parcels/bindings", tags=["parcel-bindings"])
 
@@ -110,3 +114,134 @@ def update_parcel_binding(
     db.commit()
     db.refresh(row)
     return _out(row)
+
+
+@router.post("/{binding_id}/viewer-credential", response_model=ParcelViewerCredentialOut)
+def rotate_viewer_credential(
+    binding_id: int,
+    owner_id: str = Depends(require_owner),
+    db: Session = Depends(get_db),
+) -> ParcelViewerCredentialOut:
+    binding = (
+        db.query(ParcelBinding)
+        .filter(ParcelBinding.id == binding_id, ParcelBinding.owner_id == owner_id)
+        .one_or_none()
+    )
+    if not binding or not binding.enabled:
+        raise HTTPException(status_code=404, detail="Enabled parcel binding not found")
+    for old in db.query(ParcelViewerCredential).filter(
+        ParcelViewerCredential.binding_id == binding.id,
+        ParcelViewerCredential.revoked.is_(False),
+    ):
+        old.revoked = True
+    raw = new_opaque_id("pvc_", 32)
+    expires = datetime.now(timezone.utc) + timedelta(days=90)
+    db.add(ParcelViewerCredential(
+        binding_id=binding.id,
+        token_hash=hash_token(raw),
+        revoked=False,
+        expires_at=expires,
+    ))
+    db.commit()
+    return ParcelViewerCredentialOut(binding_id=binding.id, token=raw, expires_at=expires)
+
+
+panorama_router = APIRouter(prefix="/api/v1/sl/parcels", tags=["parcel-panorama"])
+
+
+@panorama_router.post("/panorama/resolve", response_model=ParcelPanoramaResolveResponse)
+def resolve_parcel_panorama(
+    body: ParcelPanoramaResolveRequest,
+    x_inrealm_parcel_token: str | None = Header(default=None, alias="X-InRealm-Parcel-Token"),
+    db: Session = Depends(get_db),
+) -> ParcelPanoramaResolveResponse:
+    if not x_inrealm_parcel_token:
+        raise HTTPException(status_code=401, detail="Missing parcel Viewer credential")
+
+    region_handle = body.region_handle.strip().lower().removeprefix("0x")
+    identity = {
+        "grid_id": body.grid_id.strip(),
+        "region_id": body.region_id.strip().lower(),
+        "region_handle": region_handle,
+        "parcel_id": body.parcel_id.strip().lower(),
+        "parcel_local_id": body.parcel_local_id,
+        "enabled": True,
+    }
+    binding = db.query(ParcelBinding).filter_by(**identity).one_or_none()
+    if not binding:
+        raise HTTPException(status_code=404, detail="No active Scene binding for this parcel")
+
+    credential = (
+        db.query(ParcelViewerCredential)
+        .filter(
+            ParcelViewerCredential.binding_id == binding.id,
+            ParcelViewerCredential.token_hash == hash_token(x_inrealm_parcel_token),
+            ParcelViewerCredential.revoked.is_(False),
+        )
+        .one_or_none()
+    )
+    if not credential:
+        raise HTTPException(status_code=401, detail="Invalid or revoked parcel Viewer credential")
+    now = datetime.now(timezone.utc)
+    if credential.expires_at:
+        expires = credential.expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        if expires <= now:
+            raise HTTPException(status_code=401, detail="Parcel Viewer credential expired")
+
+    scene = db.query(Scene).filter(Scene.id == binding.scene_id).one_or_none()
+    if not scene or scene.status != "published" or scene.current_revision < 1:
+        raise HTTPException(status_code=404, detail="Bound Scene is not published")
+    revision = (
+        db.query(SceneRevision)
+        .filter(
+            SceneRevision.scene_id == scene.id,
+            SceneRevision.revision_number == scene.current_revision,
+        )
+        .one_or_none()
+    )
+    if not revision:
+        raise HTTPException(status_code=404, detail="Published Scene revision is missing")
+
+    manifest = json.loads(revision.manifest_json)
+    environment = (manifest.get("content") or {}).get("environment") or {}
+    if environment.get("type") != "equirectangular":
+        raise HTTPException(status_code=422, detail="Published Scene has no supported equirectangular panorama")
+    asset_path = environment.get("image")
+    if not isinstance(asset_path, str) or not asset_path:
+        raise HTTPException(status_code=422, detail="Panorama asset path is missing")
+    link = (
+        db.query(RevisionAsset)
+        .filter(RevisionAsset.revision_id == revision.id, RevisionAsset.asset_path == asset_path)
+        .one_or_none()
+    )
+    if not link:
+        raise HTTPException(status_code=404, detail="Panorama asset is not part of the published revision")
+
+    raw_grant = new_opaque_id("gr_", 24)
+    grant_expires = now + timedelta(seconds=ASSET_GRANT_TTL)
+    db.add(AssetGrant(
+        id=new_opaque_id("ag_"),
+        grant_hash=hash_token(raw_grant),
+        scene_id=scene.id,
+        revision_number=revision.revision_number,
+        asset_path=link.asset_path,
+        sha256=link.sha256,
+        expires_at=grant_expires,
+    ))
+    db.commit()
+
+    return ParcelPanoramaResolveResponse(
+        scene_id=scene.id,
+        revision_number=revision.revision_number,
+        title=scene.title,
+        asset_path=link.asset_path,
+        sha256=link.sha256,
+        size_bytes=link.size_bytes,
+        media_type=link.media_type,
+        rotation_degrees=float(environment.get("rotationDegrees", 0.0)),
+        exposure=float(environment.get("exposure", 1.0)),
+        asset_url=f"/api/v1/delivery/assets/{raw_grant}",
+        grant_expires_at=grant_expires,
+    )
