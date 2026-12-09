@@ -71,31 +71,6 @@ bool InRealmViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
                shouldRenderViewerObject(bridge->mDrawable->getVObj());
     }
 
-    if (type == LLViewerRegion::PARTITION_CONTROL_AV)
-    {
-        bool saw_object = false;
-        for (auto it = group->getDataBegin(); it != group->getDataEnd(); ++it)
-        {
-            if (!(*it)->hasDrawable())
-            {
-                continue;
-            }
-            LLDrawable* drawable = static_cast<LLDrawable*>((*it)->getDrawable());
-            if (!drawable || !drawable->getVObj())
-            {
-                continue;
-            }
-            saw_object = true;
-            if (shouldRenderViewerObject(drawable->getVObj()))
-            {
-                return true;
-            }
-        }
-        // Empty/unclassifiable groups pass through rather than risking an
-        // Avatar/attachment false positive.
-        return !saw_object;
-    }
-
     if (type == LLViewerRegion::PARTITION_TERRAIN ||
         type == LLViewerRegion::PARTITION_WATER ||
         type == LLViewerRegion::PARTITION_VOIDWATER ||
@@ -105,8 +80,35 @@ bool InRealmViewerBridge::shouldRenderSpatialGroup(LLSpatialGroup* group)
         return false;
     }
 
-    // Volume groups can contain both ordinary prims and Avatar attachments.
-    // Defer those to per-draw-info classification.
+    if (type == LLViewerRegion::PARTITION_CONTROL_AV ||
+        type == LLViewerRegion::PARTITION_VOLUME)
+    {
+        bool saw_world_object = false;
+        for (auto it = group->getDataBegin(); it != group->getDataEnd(); ++it)
+        {
+            if (!(*it)->hasDrawable())
+            {
+                // A group with an unclassifiable member must pass through.
+                return true;
+            }
+            LLDrawable* drawable = static_cast<LLDrawable*>((*it)->getDrawable());
+            if (!drawable || !drawable->getVObj())
+            {
+                return true;
+            }
+            if (shouldRenderViewerObject(drawable->getVObj()))
+            {
+                // The group contains an Avatar/attachment; preserve the whole
+                // group rather than risk hiding part of the real SL Avatar.
+                return true;
+            }
+            saw_world_object = true;
+        }
+        // Empty groups are unknown; non-empty groups containing only
+        // positively classified SL world objects can be hidden.
+        return !saw_world_object;
+    }
+
     return true;
 }
 
