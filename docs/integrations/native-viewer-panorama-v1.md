@@ -23,18 +23,20 @@ InRealm2 owns only:
 - local Viewer panorama activation/deactivation;
 - local SL world-geometry visibility and picking policy required by the panorama presentation.
 
-Hiding geometry is a client presentation operation only. It must not change Simulator collision, parcel state, object state or server physics.
+Hiding geometry is a client presentation operation only. It must not change Simulator collision, parcel state, object state or server physics. The parcel boundary is evaluated from the Viewer’s current authenticated SL parcel identity; if that identity changes or cannot be verified, the filter fails open and restores normal SL terrain/object visibility.
 
 ## 3. Render and visibility rules
 
 When the InRealm panorama is active:
 1. Render the authorized equirectangular panorama as the Viewer background.
-2. Hide local SL terrain, water, sky geometry/cloud layers and ordinary SL world objects as configured by the presentation policy.
-3. Preserve all real SL Avatar bodies, worn attachments, HUD attachments, Avatar-attached Animesh and required name tags.
-4. Unknown or unclassified objects must pass through and remain visible.
-5. Do not classify an attachment solely by rigged-mesh state.
-6. Preserve normal SL UI, chat, IM, inventory, audio and social behavior unless a separate approved feature explicitly changes it.
-7. Picking must not select hidden SL world geometry; Avatar/HUD/native UI interactions remain available.
+2. Hide only SL terrain and ordinary SL world objects that are outside the exact parcel currently configured for InRealm.
+3. Keep SL terrain and ordinary SL world objects inside the configured InRealm parcel visible as the local connection area.
+4. Do not hide SL water, sky, clouds, or other environment layers as part of this parcel filter.
+5. Preserve all real SL Avatar bodies, worn attachments, HUD attachments, Avatar-attached Animesh and required name tags in every parcel.
+6. Unknown or unclassified objects must pass through and remain visible. Only known ordinary object render types may be parcel-filtered.
+7. Do not classify an attachment solely by rigged-mesh state.
+8. Preserve normal SL UI, chat, IM, inventory, audio and social behavior unless a separate approved feature explicitly changes it.
+9. Picking must use the same parcel filter as rendering: hidden terrain and ordinary objects outside the configured parcel cannot intercept picks; Avatar/HUD/native UI interactions remain available.
 
 When the panorama is inactive, restore the normal SL sky/environment, geometry visibility and picking behavior.
 
