@@ -83,7 +83,7 @@ class BackendApiTests(unittest.TestCase):
         })
         self.assertEqual(presence.status_code, 200)
         preview_path = urlparse(presence.json()["url"]).path
-        preview = self.client.get(preview_path)
+        preview = self.client.get("/api/v1" + preview_path)
         self.assertEqual(preview.status_code, 200)
         self.assertEqual(preview.json()["mode"], "read-only-preview")
         self.assertEqual(preview.json()["sceneId"], scene_id)
