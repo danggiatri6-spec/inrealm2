@@ -30,6 +30,8 @@ def region_presence(
         .filter(
             RegionBinding.gateway_id == gateway.id,
             RegionBinding.enabled.is_(True),
+            RegionBinding.region_name == body.region_name,
+            RegionBinding.region_corner == body.region_corner,
         )
         .order_by(RegionBinding.id.desc())
         .first()
