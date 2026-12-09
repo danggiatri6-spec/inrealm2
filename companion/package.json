@@ -9,7 +9,8 @@
     "start": "npm run build:renderer && electron .",
     "dev": "npm run start",
     "dist:win": "npm run build:renderer && electron-builder --win portable",
-    "pack": "npm run build:renderer && electron-builder --dir"
+    "pack": "npm run build:renderer && electron-builder --dir",
+    "test": "node --test"
   },
   "dependencies": {
     "three": "^0.182.0"
