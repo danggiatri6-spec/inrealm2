@@ -299,7 +299,10 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             revision = scene["revision"] + 1
             revision_id = new_id("rev")
             now = iso(utcnow())
-            encoded = json.dumps(body.manifest, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            try:
+                encoded = json.dumps(body.manifest, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            except (TypeError, ValueError):
+                raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Manifest contains unsupported or non-finite values"})
             db.execute("INSERT INTO scene_revisions(id,scene_id,revision_number,manifest_json,created_at) VALUES(?,?,?,?,?)",
                        (revision_id, scene_id, revision, encoded, now))
             db.execute("UPDATE scenes SET revision=?,updated_at=? WHERE id=?", (revision, now, scene_id))
