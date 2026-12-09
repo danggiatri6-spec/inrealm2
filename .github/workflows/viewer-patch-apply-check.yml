@@ -36,3 +36,4 @@ jobs:
         run: |
           git -C viewer apply --check "$GITHUB_WORKSPACE/inrealm2/integrations/secondlife/viewer/patches/0001-inrealm-native-panorama-renderer.patch"
           git -C viewer apply --check "$GITHUB_WORKSPACE/inrealm2/integrations/secondlife/viewer/patches/0002-inrealm-world-visibility-render.patch"
+          git -C viewer apply --check "$GITHUB_WORKSPACE/inrealm2/integrations/secondlife/viewer/patches/0003-inrealm-viewer-source-registration.patch"
