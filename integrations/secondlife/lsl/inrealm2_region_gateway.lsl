@@ -33,7 +33,7 @@ integer cooldownExpired(key avatar_id, integer now)
     return (now >= last_action + cooldown);
 }
 
-setCooldown(key avatar_id, integer now, integer seconds)
+integer setCooldown(key avatar_id, integer now, integer seconds)
 {
     integer index = llListFindList(gCooldowns, [avatar_id]);
     if (index != -1)
@@ -46,15 +46,17 @@ setCooldown(key avatar_id, integer now, integer seconds)
     {
         gCooldowns = llDeleteSubList(gCooldowns, 0, 2);
     }
+    return 0;
 }
 
-removePending(key avatar_id)
+integer removePending(key avatar_id)
 {
     integer index = llListFindList(gPending, [avatar_id]);
     if (index != -1)
     {
         gPending = llDeleteSubList(gPending, index, index);
     }
+    return 0;
 }
 
 default
@@ -95,6 +97,8 @@ default
         integer now = llGetUnixTime();
         integer i;
         integer count = llGetListLength(agents);
+        list stillNotified = [];
+        integer n;
 
         for (i = 0; i < count; ++i)
         {
@@ -133,8 +137,7 @@ default
         }
 
         // Clear prompt state only after a visitor leaves, so a later re-entry may be prompted.
-        list stillNotified = [];
-        integer n;
+        stillNotified = [];
         for (n = 0; n < llGetListLength(gNotified); ++n)
         {
             key notified_id = llList2Key(gNotified, n);
