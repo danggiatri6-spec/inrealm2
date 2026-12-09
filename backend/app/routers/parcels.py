@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 from ..config import ASSET_GRANT_TTL
 from ..database import get_db
 from ..models import AssetGrant, ParcelBinding, ParcelViewerCredential, RevisionAsset, Scene, SceneRevision
-from ..schemas import (\n    ParcelBindingCreate, ParcelBindingOut, ParcelBindingUpdate,\n    ParcelPanoramaResolveRequest, ParcelPanoramaResolveResponse, ParcelViewerCredentialOut,\n)
+from ..schemas import (
+    ParcelBindingCreate, ParcelBindingOut, ParcelBindingUpdate,
+    ParcelPanoramaResolveRequest, ParcelPanoramaResolveResponse, ParcelViewerCredentialOut,
+)
 from ..security import hash_token, new_opaque_id, require_owner
 
 router = APIRouter(prefix="/api/v1/parcels/bindings", tags=["parcel-bindings"])
