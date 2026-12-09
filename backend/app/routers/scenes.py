@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from ..config import MAX_ASSET_BYTES
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
 from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
@@ -177,7 +178,18 @@ async def upload_asset(
     # Basic path hygiene (full validation happens at revision time via scene_pack)
     if ".." in asset_path or asset_path.startswith("/") or "\\" in asset_path:
         raise HTTPException(status_code=400, detail="Invalid asset path")
-    data = await file.read()
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_ASSET_BYTES:
+            await file.close()
+            raise HTTPException(status_code=413, detail=f"Asset exceeds {MAX_ASSET_BYTES} byte limit")
+        chunks.append(chunk)
+    data = b"".join(chunks)
     try:
         digest = storage.put_bytes(data)
     except ValueError as exc:
