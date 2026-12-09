@@ -117,6 +117,19 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(revoked.status_code, 204)
         self.assertEqual(self.client.get("/api/v1" + preview_path).status_code, 404)
 
+
+    def test_revision_rejects_non_finite_manifest_values(self):
+        created = self.client.post("/api/v1/scenes", headers=self.auth, json={"title": "Invalid"})
+        scene_id = created.json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack", "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Invalid"},
+            "content": {"environment": {"type": "equirectangular", "image": "assets/environment/sky.jpg", "exposure": float("nan")}}
+        }
+        response = self.client.post(f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "invalid_manifest")
+
     def test_scene_isolation_between_owners(self):
         scene_id = self.create_published_scene()
         os.environ["INREALM_USER_TOKENS"] = json.dumps({OWNER_TOKEN: "another-owner"})
