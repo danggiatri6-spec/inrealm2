@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import cubeAssetUrl from "../assets/cube.gltf?url";
 
 const viewport = document.querySelector("#viewport");
 const status = document.querySelector("#status");
@@ -37,7 +38,7 @@ const axes = new THREE.AxesHelper(1.2);
 scene.add(axes);
 
 status.textContent = "Loading glTF scene…";
-new GLTFLoader().load("./assets/cube.gltf", (gltf) => {
+new GLTFLoader().load(cubeAssetUrl, (gltf) => {
   scene.add(gltf.scene);
   status.textContent = "Scene loaded · glTF 2.0";
 }, undefined, (error) => {
