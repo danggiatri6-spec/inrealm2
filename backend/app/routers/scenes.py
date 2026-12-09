@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -191,22 +192,23 @@ async def upload_asset(
     # Basic path hygiene (full validation happens at revision time via scene_pack)
     if ".." in asset_path or asset_path.startswith("/") or "\\" in asset_path:
         raise HTTPException(status_code=400, detail="Invalid asset path")
-    chunks: list[bytes] = []
     total = 0
-    while True:
-        chunk = await file.read(1024 * 1024)
-        if not chunk:
-            break
-        total += len(chunk)
-        if total > MAX_ASSET_BYTES:
-            await file.close()
-            raise HTTPException(status_code=413, detail=f"Asset exceeds {MAX_ASSET_BYTES} byte limit")
-        chunks.append(chunk)
-    data = b"".join(chunks)
     try:
-        digest = storage.put_bytes(data)
-    except ValueError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
+        # Spool in memory only up to 8 MiB; larger uploads roll over to a temp file.
+        with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as spool:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_ASSET_BYTES:
+                    raise HTTPException(status_code=413, detail=f"Asset exceeds {MAX_ASSET_BYTES} byte limit")
+                spool.write(chunk)
+            digest, stored_size = storage.put_file(spool)
+    finally:
+        await file.close()
+    if stored_size != total:
+        raise HTTPException(status_code=500, detail="Stored asset size mismatch")
     media = file.content_type or "application/octet-stream"
     existing = (
         db.query(Asset)
@@ -219,7 +221,7 @@ async def upload_asset(
                 scene_id=scene_id,
                 asset_path=asset_path,
                 sha256=digest,
-                size_bytes=len(data),
+                size_bytes=stored_size,
                 media_type=media,
             )
         )
@@ -228,7 +230,7 @@ async def upload_asset(
         "scene_id": scene_id,
         "asset_path": asset_path,
         "sha256": digest,
-        "size_bytes": len(data),
+        "size_bytes": stored_size,
         "media_type": media,
     }
 
