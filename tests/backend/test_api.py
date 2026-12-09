@@ -237,5 +237,81 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(denied.json()["error"]["code"], "scene_forbidden")
 
 
+    def test_panorama_asset_revision_is_immutable_and_grant_is_user_scoped(self):
+        created = self.client.post("/api/v1/scenes", headers=self.auth, json={"title": "Panorama"})
+        scene_id = created.json()["id"]
+        asset_path = "assets/environment/panorama.jpg"
+        original_bytes = b"first-panorama-image-bytes"
+        uploaded = self.client.put(
+            f"/api/v1/scenes/{scene_id}/assets/{asset_path}",
+            headers={**self.auth, "Content-Type": "image/jpeg"},
+            content=original_bytes,
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        original_sha = uploaded.json()["sha256"]
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Panorama"},
+            "content": {"environment": {"type": "equirectangular", "image": asset_path}},
+        }
+        revision = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest}
+        )
+        self.assertEqual(revision.status_code, 201)
+        published = self.client.patch(
+            f"/api/v1/scenes/{scene_id}", headers=self.auth, json={"status": "published"}
+        )
+        self.assertEqual(published.status_code, 200)
+        identity = {
+            "grid_id": "agni",
+            "region_id": "88888888-8888-4888-8888-888888888888",
+            "region_handle": 3298534883328,
+            "parcel_id": "99999999-9999-4999-8999-999999999999",
+        }
+        binding = self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": True,
+        })
+        self.assertEqual(binding.status_code, 200)
+
+        # Replacing the working asset path must not mutate the already-published revision.
+        replacement_bytes = b"second-panorama-image-bytes"
+        replaced = self.client.put(
+            f"/api/v1/scenes/{scene_id}/assets/{asset_path}",
+            headers={**self.auth, "Content-Type": "image/jpeg"},
+            content=replacement_bytes,
+        )
+        self.assertEqual(replaced.status_code, 200)
+        self.assertNotEqual(replaced.json()["sha256"], original_sha)
+
+        resolved = self.client.get("/api/v1/sl/parcels/panorama/resolve", headers=self.auth, params=identity)
+        self.assertEqual(resolved.status_code, 200)
+        delivery = resolved.json()["assetDelivery"]
+        self.assertEqual(delivery["status"], "ready")
+        self.assertEqual(delivery["sha256"], original_sha)
+        downloaded = self.client.get(delivery["endpoint"], headers=self.auth)
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(downloaded.content, original_bytes)
+
+        os.environ["INREALM_USER_TOKENS"] = json.dumps({OWNER_TOKEN: "different-user"})
+        denied = self.client.get(delivery["endpoint"], headers=self.auth)
+        self.assertEqual(denied.status_code, 404)
+
+    def test_revision_rejects_missing_referenced_assets(self):
+        created = self.client.post("/api/v1/scenes", headers=self.auth, json={"title": "Missing asset"})
+        scene_id = created.json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Missing asset"},
+            "content": {"environment": {"type": "equirectangular", "image": "assets/environment/missing.jpg"}},
+        }
+        response = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "assets_missing")
+
+
 if __name__ == "__main__":
     unittest.main()
