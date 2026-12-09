@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..config import ASSET_GRANT_TTL
 from ..database import get_db
-from ..models import AssetGrant, ParcelBinding, ParcelViewerCredential, RevisionAsset, Scene, SceneRevision
+from ..models import AssetGrant, ParcelAssetGrantBinding, ParcelBinding, ParcelViewerCredential, RevisionAsset, Scene, SceneRevision
 from ..schemas import (
     ParcelBindingCreate, ParcelBindingOut, ParcelBindingUpdate,
     ParcelPanoramaResolveRequest, ParcelPanoramaResolveResponse, ParcelViewerCredentialOut,
@@ -230,14 +230,20 @@ def resolve_parcel_panorama(
 
     raw_grant = new_opaque_id("gr_", 24)
     grant_expires = now + timedelta(seconds=ASSET_GRANT_TTL)
+    grant_id = new_opaque_id("ag_")
     db.add(AssetGrant(
-        id=new_opaque_id("ag_"),
+        id=grant_id,
         grant_hash=hash_token(raw_grant),
         scene_id=scene.id,
         revision_number=revision.revision_number,
         asset_path=link.asset_path,
         sha256=link.sha256,
         expires_at=grant_expires,
+    ))
+    db.add(ParcelAssetGrantBinding(
+        grant_id=grant_id,
+        binding_id=binding.id,
+        credential_id=credential.id,
     ))
     db.commit()
 
