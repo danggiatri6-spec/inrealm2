@@ -71,7 +71,7 @@
               "const": "equirectangular"
             },
             "image": {
-              "$ref": "#/$defs/relativeAssetPath"
+              "$ref": "#/$defs/environmentImagePath"
             },
             "rotationDegrees": {
               "type": "number",
@@ -140,7 +140,7 @@
           }
         },
         "thumbnail": {
-          "$ref": "#/$defs/relativeAssetPath"
+          "$ref": "#/$defs/thumbnailPath"
         }
       },
       "anyOf": [
@@ -203,7 +203,19 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 512,
-      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*://)[A-Za-z0-9._/-]+\\.(gltf|glb)$"
+      "pattern": "^assets/models/(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+\\.(gltf|glb)$"
+    },
+    "environmentImagePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^assets/environment/(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+\\.(jpg|jpeg|png|webp)$"
+    },
+    "thumbnailPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^thumbnails/(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$"
     }
   }
 }
