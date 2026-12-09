@@ -207,7 +207,7 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(resolved.json()["presentationMode"], "panorama")
         self.assertEqual(resolved.json()["sceneId"], scene_id)
         self.assertEqual(resolved.json()["bindingRevision"], 1)
-        self.assertEqual(resolved.json()["assetDelivery"]["status"], "assets_not_uploaded")
+        self.assertEqual(resolved.json()["assetDelivery"]["status"], "unsupported_scene")
 
         wrong_parcel = self.client.get("/api/v1/sl/parcels/panorama/resolve", headers=self.auth, params={
             **identity, "parcel_id": "55555555-5555-4555-8555-555555555555",
