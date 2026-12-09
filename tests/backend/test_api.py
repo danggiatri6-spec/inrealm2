@@ -126,7 +126,11 @@ class BackendApiTests(unittest.TestCase):
             "scene": {"id": scene_id, "title": "Invalid"},
             "content": {"environment": {"type": "equirectangular", "image": "assets/environment/sky.jpg", "exposure": float("nan")}}
         }
-        response = self.client.post(f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest})
+        response = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions",
+            headers={**self.auth, "Content-Type": "application/json"},
+            content=json.dumps({"manifest": manifest}, allow_nan=True),
+        )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["error"]["code"], "invalid_manifest")
 
