@@ -598,7 +598,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 "title": row["title"], "manifest": manifest, "assetDelivery": asset_delivery}
 
     @app.get("/api/v1/delivery/assets/{grant}")
-    def deliver_granted_asset(grant: str, response: Response):
+    def deliver_granted_asset(grant: str, response: Response, owner_id: str = Depends(get_user)):
         response.headers["Cache-Control"] = "private, no-store, max-age=0"
         response.headers["Referrer-Policy"] = "no-referrer"
         with db_session() as db:
@@ -608,7 +608,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                     AND a.revision_number=g.revision_number AND a.asset_path=g.asset_path
                     AND a.sha256=g.sha256
                 WHERE g.token_hash=?""", (digest(grant),)).fetchone()
-            if row is None:
+            if row is None or row["user_id"] != owner_id:
                 raise HTTPException(404, detail={"code": "grant_not_found", "message": "Asset grant is invalid"})
             expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
             if utcnow() >= expires:
