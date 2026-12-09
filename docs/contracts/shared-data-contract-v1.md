@@ -161,8 +161,9 @@ Expected status classes: 400 invalid input, 401 unauthenticated/invalid gateway 
 
 - Backend API: enforce owner authorization, immutable revisions, gateway credential rotation/revocation, scoped preview tickets, and rate limits.
 - Scene Pack: import/export the v1 layout, validate all paths and assets, preserve stable Scene identity, and implement Save As with a new ID.
-- Web Scene Viewer: render the environment and static glTF assets in read-only mode; provide orbit/pan/zoom; never enable locomotion or execute pack scripts.
-- SL Gateway: send only the documented presence fields; handle request failures and duplicate prompts; never contain a shared platform secret.
+- Native SL Viewer: render the authorized panorama in the native background pipeline; preserve Simulator-owned Avatar/attachments/HUD; apply reversible local visibility/picking filters; never enable InRealm locomotion or alter SL movement.
+- Web Scene Viewer: remain a read-only development/owner preview; never be treated as the native Viewer replacement.
+- SL Gateway: optional presence/notification helper only; it does not authorize native Viewer panorama access. Send only documented presence fields, handle request failures and duplicate prompts, and never contain a shared platform secret.
 - Security/Tests: test path traversal, archive bombs/size limits, malformed manifests, unauthorized Scene access, ticket expiry/scope/replay, revoked gateways, and rate limits.
 
 ## 7. Compatibility policy
