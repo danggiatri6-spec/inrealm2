@@ -1,0 +1,63 @@
+# Backend API v1 Prototype
+
+## Authentication
+
+Owner-management routes require:
+
+    Authorization: Bearer <owner-token>
+
+For the current prototype, `INREALM_USER_TOKENS` is a JSON object mapping bearer tokens to internal owner IDs. This is a deployment seam only; it is not the final account/login system.
+
+SL region presence uses a separate unique gateway credential:
+
+    X-InRealm-Gateway: <gateway-token>
+
+Only a SHA-256 digest is stored. The raw gateway token is returned once at creation or rotation.
+
+## Scene lifecycle
+
+- `POST /api/v1/scenes` — create a draft Scene.
+- `GET /api/v1/scenes` — list the authenticated owner's Scenes.
+- `GET /api/v1/scenes/{sceneId}` — read Scene and current manifest.
+- `PATCH /api/v1/scenes/{sceneId}` — update title, description, visibility, or status.
+- `POST /api/v1/scenes/{sceneId}/revisions` — append an immutable manifest revision.
+- `POST /api/v1/scenes/{sceneId}/duplicate` — Save As; creates a new Scene ID and records sourceSceneId.
+
+A Scene must have at least one revision before it can be published. Management operations are owner-scoped.
+
+## Gateway provisioning and binding
+
+- `POST /api/v1/sl/gateways` with `{"sl_owner_id":"<SL object owner UUID>"}` — create gateway and return a one-time token.
+- `POST /api/v1/sl/gateways/{gatewayId}/rotate` — rotate the token; the old token stops authenticating immediately.
+- `DELETE /api/v1/sl/gateways/{gatewayId}` — revoke the gateway.
+- `PUT /api/v1/sl/gateways/{gatewayId}/binding` with `scene_id`, `region_name`, `region_corner`, and optional `enabled` — bind one published Scene to the gateway's region.
+
+The gateway's configured SL owner UUID is distinct from the InRealm account owner ID. Presence requests must match the configured SL object owner.
+
+## SL presence and preview
+
+`POST /api/v1/sl/region-presence` accepts the documented fields and returns a five-minute preview URL. Requests are rate-limited per gateway and visitor. Only published public/unlisted Scenes can be handed off.
+
+`GET /preview/{ticket}` returns a read-only preview bootstrap containing the pinned Scene revision. It sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Tickets become invalid when expired, when the gateway is revoked, when the binding is disabled/changed, or when the Scene is no longer published/publicly previewable.
+
+The ticket is a short-lived bearer URL. The backend records the visitor UUID that caused issuance, but a normal browser request cannot prove that the person opening the URL is that SL avatar. Anyone receiving the URL can use it until it expires. Do not describe this as cryptographic visitor authentication.
+
+## Error envelope
+
+All API errors use:
+
+    {
+      "error": {
+        "code": "invalid_request",
+        "message": "The request could not be processed",
+        "requestId": "req_..."
+      }
+    }
+
+## Prototype limitations
+
+- SQLite supports local development and a single-process pilot only.
+- Account login/registration and production token issuance are not included.
+- Revision manifest validation is structural only until the Scene Pack validator is integrated.
+- Preview bootstrap returns manifest data; asset delivery and the Web Scene Viewer are separate workstreams.
+- No avatar runtime, locomotion, physics, multiplayer simulation, payment, or SL inventory transfer is implemented.
