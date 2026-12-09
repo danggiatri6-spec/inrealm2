@@ -1,0 +1,28 @@
+name: Viewer panorama asset cache tests
+
+on:
+  pull_request:
+    paths:
+      - "integrations/secondlife/viewer/inrealm_panorama_asset_cache.*"
+      - "tests/viewer_asset_cache/**"
+      - ".github/workflows/viewer-panorama-asset-cache-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/secondlife/viewer/inrealm_panorama_asset_cache.*"
+      - "tests/viewer_asset_cache/**"
+      - ".github/workflows/viewer-panorama-asset-cache-tests.yml"
+
+jobs:
+  viewer-asset-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile asset cache regression test
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -I integrations/secondlife/viewer \
+            integrations/secondlife/viewer/inrealm_panorama_asset_cache.cpp \
+            tests/viewer_asset_cache/test_inrealm_panorama_asset_cache.cpp \
+            -o /tmp/inrealm-asset-cache-test
+      - name: Run asset cache regression test
+        run: /tmp/inrealm-asset-cache-test
