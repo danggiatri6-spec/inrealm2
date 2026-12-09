@@ -54,7 +54,7 @@ default
                 string payload = llList2Json(JSON_OBJECT, [
                     "region_name", llGetRegionName(),
                     "region_corner", (string)llGetRegionCorner(),
-                    "region_owner_id", (string)llGetOwner(),
+                    "gateway_owner_id", (string)llGetOwner(),
                     "avatar_id", (string)avatar_id
                 ]);
 
