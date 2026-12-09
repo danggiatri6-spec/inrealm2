@@ -83,6 +83,31 @@ class BindingOut(BaseModel):
     enabled: bool
 
 
+class ParcelBindingCreate(BaseModel):
+    grid_id: str = Field(min_length=1, max_length=128)
+    region_id: str = Field(min_length=1, max_length=64)
+    region_handle: str = Field(min_length=1, max_length=32)
+    parcel_id: str = Field(min_length=1, max_length=64)
+    parcel_local_id: int = Field(ge=0)
+    scene_id: str
+
+
+class ParcelBindingOut(BaseModel):
+    id: int
+    grid_id: str
+    region_id: str
+    region_handle: str
+    parcel_id: str
+    parcel_local_id: int
+    scene_id: str
+    enabled: bool
+    created_at: datetime
+
+
+class ParcelBindingUpdate(BaseModel):
+    enabled: bool
+
+
 class RegionPresenceRequest(BaseModel):
     region_name: str
     region_corner: str
