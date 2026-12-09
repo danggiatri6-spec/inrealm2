@@ -1,10 +1,6 @@
 name: Scene Pack tests
 
 on:
-  push:
-    branches:
-      - main
-      - work/scene-pack
   pull_request:
     paths:
       - "packages/scene_pack/**"
