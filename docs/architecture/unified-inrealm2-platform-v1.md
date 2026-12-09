@@ -48,6 +48,10 @@ No InRealm Avatar entity, transform, locomotion controller, physics simulation, 
 
 Presentation state is a separate local Viewer subsystem. It must not intercept or alter SL movement/input packets or simulator updates. On any failure or lifecycle transition, it restores ordinary SL rendering without changing Avatar state.
 
+## Spatial Stream Audio
+
+The proposed tenant-configurable spatial audio contract is documented in [Spatial Stream Audio v1](spatial-stream-audio-v1.md). It defines one anchor per stream and a centered cube whose edge length is configured in meters. The listener is the real SL Avatar position in region-local XYZ coordinates; this feature must not introduce an InRealm Avatar or alter SL movement, physics or simulator authority. This is a documented feature proposal, not an implementation-complete capability.
+
 ## Parallel workstream boundaries
 
 - Backend: `backend/`, backend migrations, API contracts and backend tests.
