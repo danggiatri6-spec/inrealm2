@@ -216,7 +216,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     def get_gateway(x_inrealm_gateway: str | None = Header(default=None, alias="X-InRealm-Gateway")) -> sqlite3.Row:
         if not x_inrealm_gateway:
             raise HTTPException(401, detail={"code": "invalid_gateway", "message": "Gateway credential is required"})
-        with connect() as db:
+        with db_session() as db:
             row = db.execute("SELECT * FROM gateways WHERE token_hash = ? AND revoked_at IS NULL", (digest(x_inrealm_gateway),)).fetchone()
         if row is None:
             raise HTTPException(401, detail={"code": "invalid_gateway", "message": "Gateway credential is invalid or revoked"})
@@ -236,7 +236,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     def create_scene(body: SceneCreate, owner_id: str = Depends(get_user)):
         now = iso(utcnow())
         scene_id = new_id("scene")
-        with connect() as db:
+        with db_session() as db:
             db.execute(
                 "INSERT INTO scenes(id,owner_id,title,description,visibility,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,'draft',0,?,?)",
                 (scene_id, owner_id, body.title, body.description, body.visibility, now, now),
@@ -246,13 +246,13 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/api/v1/scenes")
     def list_scenes(owner_id: str = Depends(get_user)):
-        with connect() as db:
+        with db_session() as db:
             rows = db.execute("SELECT * FROM scenes WHERE owner_id = ? ORDER BY updated_at DESC", (owner_id,)).fetchall()
         return {"items": [dict(row) for row in rows]}
 
     @app.get("/api/v1/scenes/{scene_id}")
     def get_scene(scene_id: str, owner_id: str = Depends(get_user)):
-        with connect() as db:
+        with db_session() as db:
             row = owned_scene(db, scene_id, owner_id)
             revision = db.execute("SELECT manifest_json,created_at FROM scene_revisions WHERE scene_id=? AND revision_number=?",
                                   (scene_id, row["revision"])).fetchone() if row["revision"] else None
@@ -265,7 +265,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         changes = body.model_dump(exclude_unset=True)
         if not changes:
             raise HTTPException(400, detail={"code": "empty_patch", "message": "No fields supplied"})
-        with connect() as db:
+        with db_session() as db:
             row = owned_scene(db, scene_id, owner_id)
             if changes.get("status") == "published" and row["revision"] == 0:
                 raise HTTPException(409, detail={"code": "revision_required", "message": "A Scene needs a saved revision before publishing"})
@@ -277,7 +277,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/v1/scenes/{scene_id}/revisions", status_code=201)
     def save_revision(scene_id: str, body: RevisionCreate, owner_id: str = Depends(get_user)):
-        with connect() as db:
+        with db_session() as db:
             scene = owned_scene(db, scene_id, owner_id)
             validate_manifest(body.manifest, scene_id)
             revision = scene["revision"] + 1
@@ -291,7 +291,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/v1/scenes/{scene_id}/duplicate", status_code=201)
     def duplicate_scene(scene_id: str, body: DuplicateScene, owner_id: str = Depends(get_user)):
-        with connect() as db:
+        with db_session() as db:
             source = owned_scene(db, scene_id, owner_id)
             if source["revision"] == 0:
                 raise HTTPException(409, detail={"code": "revision_required", "message": "Cannot duplicate a Scene without a saved revision"})
@@ -319,7 +319,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         gateway_id = new_id("gw")
         token = secrets.token_urlsafe(32)
         now = iso(utcnow())
-        with connect() as db:
+        with db_session() as db:
             db.execute("INSERT INTO gateways(id,owner_id,token_hash,sl_owner_id,created_at) VALUES(?,?,?,?,?)",
                        (gateway_id, owner_id, digest(token), sl_owner_id, now))
         return {"gatewayId": gateway_id, "gatewayToken": token, "slOwnerId": sl_owner_id, "createdAt": now,
@@ -328,7 +328,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/v1/sl/gateways/{gateway_id}/rotate")
     def rotate_gateway(gateway_id: str, owner_id: str = Depends(get_user)):
         token = secrets.token_urlsafe(32)
-        with connect() as db:
+        with db_session() as db:
             row = db.execute("SELECT id FROM gateways WHERE id=? AND owner_id=? AND revoked_at IS NULL",
                              (gateway_id, owner_id)).fetchone()
             if row is None:
@@ -339,7 +339,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
     @app.delete("/api/v1/sl/gateways/{gateway_id}", status_code=204)
     def revoke_gateway(gateway_id: str, owner_id: str = Depends(get_user)):
         now = iso(utcnow())
-        with connect() as db:
+        with db_session() as db:
             cursor = db.execute("UPDATE gateways SET revoked_at=? WHERE id=? AND owner_id=? AND revoked_at IS NULL",
                                 (now, gateway_id, owner_id))
             if cursor.rowcount == 0:
@@ -348,7 +348,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.put("/api/v1/sl/gateways/{gateway_id}/binding")
     def bind_gateway(gateway_id: str, body: GatewayBinding, owner_id: str = Depends(get_user)):
-        with connect() as db:
+        with db_session() as db:
             gateway = db.execute("SELECT id FROM gateways WHERE id=? AND owner_id=? AND revoked_at IS NULL",
                                  (gateway_id, owner_id)).fetchone()
             scene = owned_scene(db, body.scene_id, owner_id)
@@ -373,7 +373,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         if owner_id != gateway["sl_owner_id"]:
             raise HTTPException(403, detail={"code": "gateway_owner_mismatch", "message": "SL object owner does not match gateway configuration"})
         now = utcnow()
-        with connect() as db:
+        with db_session() as db:
             binding = db.execute("SELECT * FROM region_bindings WHERE gateway_id=? AND enabled=1",
                                  (gateway["id"],)).fetchone()
             if binding is None or binding["region_name"] != body.region_name or binding["region_corner"] != body.region_corner:
@@ -397,7 +397,7 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
 
     @app.get("/preview/{ticket}")
     def redeem_preview(ticket: str):
-        with connect() as db:
+        with db_session() as db:
             row = db.execute("""SELECT t.*,s.title,s.description,s.visibility,s.status
                                 FROM preview_tickets t JOIN scenes s ON s.id=t.scene_id
                                 WHERE t.token_hash=?""", (digest(ticket),)).fetchone()
