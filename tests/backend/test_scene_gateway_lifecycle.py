@@ -272,5 +272,114 @@ class BackendLifecycleTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403, response.text)
 
 
+    def test_exact_parcel_panorama_resolve_requires_scoped_credential(self):
+        scene = self.client.post(
+            "/api/v1/scenes",
+            headers=self.owner_headers(),
+            json={"title": "Panorama Scene", "visibility": "private"},
+        )
+        self.assertEqual(scene.status_code, 201, scene.text)
+        scene_id = scene.json()["id"]
+
+        upload = self.client.put(
+            f"/api/v1/scenes/{scene_id}/assets/assets/environment/panorama.png",
+            headers=self.owner_headers(),
+            files={"file": ("panorama.png", b"test-panorama-bytes", "image/png")},
+        )
+        self.assertEqual(upload.status_code, 200, upload.text)
+
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Panorama Scene"},
+            "content": {
+                "environment": {
+                    "type": "equirectangular",
+                    "image": "assets/environment/panorama.png",
+                    "rotationDegrees": 12,
+                    "exposure": 1.25,
+                },
+                "models": [],
+            },
+        }
+        revision = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions",
+            headers=self.owner_headers(),
+            json={"manifest": manifest},
+        )
+        self.assertEqual(revision.status_code, 201, revision.text)
+        publish = self.client.patch(
+            f"/api/v1/scenes/{scene_id}",
+            headers=self.owner_headers(),
+            json={"status": "published"},
+        )
+        self.assertEqual(publish.status_code, 200, publish.text)
+
+        identity = {
+            "grid_id": "secondlife-main",
+            "region_id": "33333333-3333-3333-3333-333333333333",
+            "region_handle": "0x1000200000000",
+            "parcel_id": "44444444-4444-4444-4444-444444444444",
+            "parcel_local_id": 23,
+            "scene_id": scene_id,
+        }
+        binding = self.client.post(
+            "/api/v1/parcels/bindings",
+            headers=self.owner_headers(),
+            json=identity,
+        )
+        self.assertEqual(binding.status_code, 201, binding.text)
+        credential = self.client.post(
+            f"/api/v1/parcels/bindings/{binding.json()['id']}/viewer-credential",
+            headers=self.owner_headers(),
+        )
+        self.assertEqual(credential.status_code, 200, credential.text)
+        token = credential.json()["token"]
+
+        resolve_body = {key: identity[key] for key in (
+            "grid_id", "region_id", "region_handle", "parcel_id", "parcel_local_id"
+        )}
+        missing_token = self.client.post(
+            "/api/v1/sl/parcels/panorama/resolve",
+            json=resolve_body,
+        )
+        self.assertEqual(missing_token.status_code, 401, missing_token.text)
+
+        wrong_parcel = dict(resolve_body, parcel_local_id=24)
+        denied = self.client.post(
+            "/api/v1/sl/parcels/panorama/resolve",
+            headers={"X-InRealm-Parcel-Token": token},
+            json=wrong_parcel,
+        )
+        self.assertEqual(denied.status_code, 404, denied.text)
+
+        resolved = self.client.post(
+            "/api/v1/sl/parcels/panorama/resolve",
+            headers={"X-InRealm-Parcel-Token": token},
+            json=resolve_body,
+        )
+        self.assertEqual(resolved.status_code, 200, resolved.text)
+        self.assertEqual(resolved.json()["scene_id"], scene_id)
+        self.assertEqual(resolved.json()["asset_path"], "assets/environment/panorama.png")
+        self.assertEqual(resolved.json()["rotation_degrees"], 12.0)
+
+        asset = self.client.get(resolved.json()["asset_url"])
+        self.assertEqual(asset.status_code, 200, asset.text)
+        self.assertEqual(asset.content, b"test-panorama-bytes")
+
+        disabled = self.client.patch(
+            f"/api/v1/parcels/bindings/{binding.json()['id']}",
+            headers=self.owner_headers(),
+            json={"enabled": False},
+        )
+        self.assertEqual(disabled.status_code, 200, disabled.text)
+        revoked = self.client.post(
+            "/api/v1/sl/parcels/panorama/resolve",
+            headers={"X-InRealm-Parcel-Token": token},
+            json=resolve_body,
+        )
+        self.assertEqual(revoked.status_code, 404, revoked.text)
+
+
 if __name__ == "__main__":
     unittest.main()
