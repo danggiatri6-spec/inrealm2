@@ -72,6 +72,21 @@ class PresenceRequest(BaseModel):
     gateway_owner_id: str
     avatar_id: str
 
+class ParcelPanoramaBinding(BaseModel):
+    scene_id: str = Field(min_length=1, max_length=128)
+    grid_id: str = Field(min_length=1, max_length=32, pattern="^[a-z0-9][a-z0-9._-]{0,31}$")
+    region_id: str
+    region_handle: int = Field(ge=0)
+    parcel_id: str
+    active: bool = True
+
+
+class ParcelPanoramaResolve(BaseModel):
+    grid_id: str
+    region_id: str
+    region_handle: int = Field(ge=0)
+    parcel_id: str
+
 
 def validate_manifest(manifest: Any, expected_scene_id: str | None = None) -> None:
     if not isinstance(manifest, dict):
@@ -163,6 +178,21 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_tickets_rate ON preview_tickets(gateway_id, visitor_id, created_at);
+            CREATE TABLE IF NOT EXISTS parcel_panorama_bindings (
+                id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                grid_id TEXT NOT NULL,
+                region_id TEXT NOT NULL,
+                region_handle INTEGER NOT NULL CHECK (region_handle >= 0),
+                parcel_id TEXT NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+                active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(grid_id, region_id, region_handle, parcel_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_parcel_panorama_scene ON parcel_panorama_bindings(scene_id, active);
             """)
     initialize()
     # Additive migration for databases created by the early prototype.
@@ -381,6 +411,75 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                        (gateway_id, body.scene_id, body.region_name, body.region_corner, int(body.enabled)))
         return {"gatewayId": gateway_id, "sceneId": body.scene_id, "regionName": body.region_name,
                 "regionCorner": body.region_corner, "enabled": body.enabled}
+
+    @app.put("/api/v1/sl/parcels/panorama-binding")
+    def upsert_parcel_panorama_binding(body: ParcelPanoramaBinding, owner_id: str = Depends(get_user)):
+        try:
+            region_id = str(uuid.UUID(body.region_id))
+            parcel_id = str(uuid.UUID(body.parcel_id))
+        except ValueError:
+            raise HTTPException(400, detail={"code": "invalid_parcel_identity", "message": "region_id and parcel_id must be UUIDs"})
+        now = iso(utcnow())
+        with db_session() as db:
+            scene = owned_scene(db, body.scene_id, owner_id)
+            if scene["status"] != "published":
+                raise HTTPException(409, detail={"code": "scene_not_published", "message": "Only published Scenes can be bound"})
+            existing = db.execute("""SELECT * FROM parcel_panorama_bindings
+                WHERE grid_id=? AND region_id=? AND region_handle=? AND parcel_id=?""",
+                (body.grid_id, region_id, body.region_handle, parcel_id)).fetchone()
+            if existing and existing["owner_id"] != owner_id:
+                raise HTTPException(409, detail={"code": "parcel_binding_conflict", "message": "This SL parcel is already bound by another owner"})
+            if existing:
+                revision = existing["revision"] + 1
+                db.execute("""UPDATE parcel_panorama_bindings SET scene_id=?, revision=?, active=?, updated_at=?
+                    WHERE id=?""", (body.scene_id, revision, int(body.active), now, existing["id"]))
+                binding_id = existing["id"]
+            else:
+                revision = 1
+                binding_id = new_id("parcel")
+                db.execute("""INSERT INTO parcel_panorama_bindings
+                    (id,owner_id,scene_id,grid_id,region_id,region_handle,parcel_id,revision,active,created_at,updated_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    (binding_id, owner_id, body.scene_id, body.grid_id, region_id, body.region_handle,
+                     parcel_id, revision, int(body.active), now, now))
+        return {"bindingId": binding_id, "sceneId": body.scene_id, "gridId": body.grid_id,
+                "regionId": region_id, "regionHandle": body.region_handle, "parcelId": parcel_id,
+                "revision": revision, "active": body.active, "updatedAt": now}
+
+    @app.delete("/api/v1/sl/parcels/panorama-bindings/{binding_id}", status_code=204)
+    def delete_parcel_panorama_binding(binding_id: str, owner_id: str = Depends(get_user)):
+        with db_session() as db:
+            cursor = db.execute("DELETE FROM parcel_panorama_bindings WHERE id=? AND owner_id=?",
+                                (binding_id, owner_id))
+            if cursor.rowcount == 0:
+                raise HTTPException(404, detail={"code": "not_found", "message": "Parcel panorama binding not found"})
+        return None
+
+    @app.get("/api/v1/sl/parcels/panorama/resolve")
+    def resolve_parcel_panorama(grid_id: str, region_id: str, region_handle: int,
+                                parcel_id: str, owner_id: str = Depends(get_user)):
+        try:
+            normalized_region_id = str(uuid.UUID(region_id))
+            normalized_parcel_id = str(uuid.UUID(parcel_id))
+        except ValueError:
+            raise HTTPException(400, detail={"code": "invalid_parcel_identity", "message": "region_id and parcel_id must be UUIDs"})
+        with db_session() as db:
+            row = db.execute("""SELECT b.*,s.title,s.description,s.visibility,s.status,s.revision AS current_revision
+                FROM parcel_panorama_bindings b JOIN scenes s ON s.id=b.scene_id
+                WHERE b.grid_id=? AND b.region_id=? AND b.region_handle=? AND b.parcel_id=? AND b.active=1""",
+                (grid_id, normalized_region_id, region_handle, normalized_parcel_id)).fetchone()
+            if row is None or row["status"] != "published":
+                raise HTTPException(404, detail={"code": "panorama_not_found", "message": "No active panorama is bound to this parcel"})
+            if row["visibility"] == "private" and row["owner_id"] != owner_id:
+                raise HTTPException(403, detail={"code": "scene_forbidden", "message": "This Scene is private"})
+            revision = db.execute("SELECT manifest_json FROM scene_revisions WHERE scene_id=? AND revision_number=?",
+                                  (row["scene_id"], row["current_revision"])).fetchone()
+            if revision is None:
+                raise HTTPException(404, detail={"code": "scene_revision_not_found", "message": "Published Scene revision is unavailable"})
+        return {"presentationMode": "panorama", "bindingId": row["id"], "bindingRevision": row["revision"],
+                "sceneId": row["scene_id"], "sceneRevision": row["current_revision"],
+                "title": row["title"], "manifest": json.loads(revision["manifest_json"]),
+                "assetDelivery": {"status": "not_configured", "message": "Asset grants and immutable origin delivery are not yet implemented"}}
 
     @app.post("/api/v1/sl/region-presence")
     def region_presence(body: PresenceRequest, gateway: sqlite3.Row = Depends(get_gateway)):
