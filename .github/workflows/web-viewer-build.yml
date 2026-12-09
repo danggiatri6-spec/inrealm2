@@ -1,0 +1,22 @@
+name: Web Scene Viewer build
+
+on:
+  pull_request:
+    paths:
+      - "web/**"
+      - ".github/workflows/web-viewer-build.yml"
+
+jobs:
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        working-directory: web
+        run: npm install
+      - name: Build viewer
+        working-directory: web
+        run: npm run build

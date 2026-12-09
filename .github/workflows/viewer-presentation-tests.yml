@@ -1,0 +1,28 @@
+name: Viewer presentation lifecycle tests
+
+on:
+  pull_request:
+    paths:
+      - "integrations/secondlife/viewer/**"
+      - "tests/viewer_presentation/**"
+      - ".github/workflows/viewer-presentation-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/secondlife/viewer/**"
+      - "tests/viewer_presentation/**"
+      - ".github/workflows/viewer-presentation-tests.yml"
+
+jobs:
+  viewer-presentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile lifecycle regression test
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -I integrations/secondlife/viewer \
+            integrations/secondlife/viewer/inrealm_presentation_controller.cpp \
+            tests/viewer_presentation/test_inrealm_presentation_controller.cpp \
+            -o /tmp/inrealm-presentation-test
+      - name: Run lifecycle regression test
+        run: /tmp/inrealm-presentation-test

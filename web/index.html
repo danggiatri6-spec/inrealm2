@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>InRealm Scene Preview</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">INREALM</div>
+        <div id="scene-title" class="scene-title">Scene Preview</div>
+        <span class="readonly">READ ONLY</span>
+      </header>
+      <main id="viewport">
+        <div id="loading" class="notice">Loading Scene preview…</div>
+        <div id="error" class="notice error hidden"></div>
+        <div id="asset-warning" class="notice warning hidden"></div>
+        <div id="scene-empty" class="notice hidden">This Scene has no displayable content yet.</div>
+        <div class="controls-hint">Drag to orbit · Right-drag to pan · Scroll to zoom</div>
+      </main>
+      <footer>InRealm2 · View-only Scene · No avatar movement or simulation</footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
