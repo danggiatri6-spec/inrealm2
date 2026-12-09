@@ -63,7 +63,8 @@ function apiBaseUrl(): string {
 
 function resolveAssetUrl(base: string, path: string): string {
   if (!base) throw new Error("Scene asset delivery is not configured.");
-  if (/^(https?:|data:|\/\/)/i.test(path) || path.split("/").includes("..")) {
+  if (/^(https?:|data:|\/\/)/i.test(path) || path.startsWith("/") || path.includes("\\\\")
+      || path.includes(":") || path.split("/").some((part) => part === "." || part === "..")) {
     throw new Error("The Scene manifest contains an unsafe asset path.");
   }
   return new URL(path, base.endsWith("/") ? base : base + "/").toString();
@@ -131,6 +132,7 @@ function renderScene(data: PreviewBootstrap): void {
 
   const environment = manifest.content.environment;
   if (environment) {
+    displayable = true;
     try {
       const url = resolveAssetUrl(base, environment.image);
       new THREE.TextureLoader().load(
@@ -147,7 +149,6 @@ function renderScene(data: PreviewBootstrap): void {
         undefined,
         () => showWarning("The environment image could not be loaded. Check Scene asset hosting and CORS settings."),
       );
-      displayable = true;
     } catch (error) {
       showWarning(error instanceof Error ? error.message : "Scene asset hosting is not configured.");
     }
@@ -156,6 +157,7 @@ function renderScene(data: PreviewBootstrap): void {
   const models = manifest.content.models ?? [];
   const loader = new GLTFLoader();
   for (const model of models) {
+    displayable = true;
     try {
       const url = resolveAssetUrl(base, model.asset);
       loader.load(
