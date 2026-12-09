@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .. import storage
 from ..config import ASSET_GRANT_TTL
 from ..database import get_db
-from ..models import AssetGrant, PreviewTicket, RevisionAsset, Scene, SceneRevision
+from ..models import (\n    AssetGrant, ParcelAssetGrantBinding, ParcelBinding, ParcelViewerCredential,\n    PreviewTicket, RevisionAsset, Scene, SceneRevision,\n)
 from ..schemas import PreviewBootstrap
 from ..security import hash_token, new_opaque_id
 
@@ -108,6 +108,27 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
         exp = exp.replace(tzinfo=timezone.utc)
     if exp < now:
         raise HTTPException(status_code=404, detail="Grant expired")
+
+    parcel_scope = (
+        db.query(ParcelAssetGrantBinding)
+        .filter(ParcelAssetGrantBinding.grant_id == row.id)
+        .one_or_none()
+    )
+    if parcel_scope:
+        binding = db.query(ParcelBinding).filter(ParcelBinding.id == parcel_scope.binding_id).one_or_none()
+        credential = (
+            db.query(ParcelViewerCredential)
+            .filter(ParcelViewerCredential.id == parcel_scope.credential_id)
+            .one_or_none()
+        )
+        if not binding or not binding.enabled or not credential or credential.revoked:
+            raise HTTPException(status_code=404, detail="Parcel access has been revoked")
+        if credential.expires_at:
+            credential_expiry = credential.expires_at
+            if credential_expiry.tzinfo is None:
+                credential_expiry = credential_expiry.replace(tzinfo=timezone.utc)
+            if credential_expiry <= now:
+                raise HTTPException(status_code=404, detail="Parcel access credential expired")
 
     scene = db.query(Scene).filter(Scene.id == row.scene_id).one_or_none()
     if not scene or scene.status != "published":
