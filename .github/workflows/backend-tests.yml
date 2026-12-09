@@ -30,6 +30,8 @@ jobs:
       - name: Compile backend and packages
         run: python -m compileall -q backend packages
       - name: Run Scene Pack tests
+        run: python -m unittest discover -s tests/scene_pack -v
+      - name: Run backend lifecycle tests
         env:
           INREALM_OWNER_API_KEY: ci-test-owner-key-not-for-production
-        run: python -m unittest discover -s tests/scene_pack -v
+        run: python -m unittest discover -s tests/backend -v
