@@ -69,10 +69,11 @@ Example manifest:
 
 ### 2.2 Coordinate and asset rules
 
-- 3D model assets in v1 are glTF 2.0 binary (.glb) or JSON (.gltf) files.
+- 3D model assets in v1 are glTF 2.0 binary (.glb) or JSON (.gltf) files stored under `assets/models/`.
+- A `.gltf` file must embed buffer/image resources as data URIs. External network URLs and sidecar file references are not allowed in v1; use GLB or embedded data URIs so a pack remains self-contained and the preview cannot fetch arbitrary external resources.
 - Scene coordinates use glTF's right-handed, Y-up convention; distances are meters.
 - Position is [x, y, z]; rotation is quaternion [x, y, z, w]; scale is [x, y, z].
-- Environment images use a 2:1 equirectangular projection. Unsupported projections must be rejected or reported, not silently reinterpreted.
+- Environment images are stored under `assets/environment/` and use a 2:1 equirectangular projection. Thumbnails are stored under `thumbnails/`. Unsupported projections must be rejected or reported, not silently reinterpreted.
 - Asset references must be normalized relative paths. Absolute paths, URL schemes, parent traversal (..), and paths escaping the pack root are invalid.
 - Importers must validate file type, declared size, actual size, and archive expansion limits. Do not trust extensions or manifest values.
 - V1 is display-only. Imported scripts, executable content, animation logic, and external runtime code are not executed.
