@@ -152,6 +152,17 @@ class ParcelViewerCredential(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ParcelAssetGrantBinding(Base):
+    """Connect a short-lived asset grant to the parcel credential that authorized it."""
+
+    __tablename__ = "parcel_asset_grant_bindings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    grant_id: Mapped[str] = mapped_column(ForeignKey("asset_grants.id"), unique=True, index=True)
+    binding_id: Mapped[int] = mapped_column(ForeignKey("parcel_bindings.id"), index=True)
+    credential_id: Mapped[int] = mapped_column(ForeignKey("parcel_viewer_credentials.id"), index=True)
+
+
 class PreviewTicket(Base):
     __tablename__ = "preview_tickets"
 
