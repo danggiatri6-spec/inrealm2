@@ -41,6 +41,11 @@ setCooldown(key avatar_id, integer now, integer seconds)
         gCooldowns = llDeleteSubList(gCooldowns, index, index + 2);
     }
     gCooldowns += [avatar_id, now, seconds];
+    // Bound memory use in long-lived regions with many transient visitors.
+    if (llGetListLength(gCooldowns) > 384)
+    {
+        gCooldowns = llDeleteSubList(gCooldowns, 0, 2);
+    }
 }
 
 removePending(key avatar_id)
