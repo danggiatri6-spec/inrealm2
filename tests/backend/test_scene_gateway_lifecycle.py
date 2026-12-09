@@ -96,7 +96,7 @@ class BackendLifecycleTests(unittest.TestCase):
         scene = self.client.post(
             "/api/v1/scenes",
             headers=self.owner_headers(),
-            json={"title": "Published Scene"},
+            json={"title": "Published Scene", "visibility": "public"},
         )
         self.assertEqual(scene.status_code, 201, scene.text)
         scene_id = scene.json()["id"]
@@ -170,6 +170,63 @@ class BackendLifecycleTests(unittest.TestCase):
         second_bootstrap = self.client.get(f"/api/v1/preview/{ticket}")
         self.assertEqual(first_bootstrap.status_code, 200, first_bootstrap.text)
         self.assertEqual(second_bootstrap.status_code, 404, second_bootstrap.text)
+
+
+    def test_lsl_gateway_cannot_preview_private_scene(self):
+        scene = self.client.post(
+            "/api/v1/scenes",
+            headers=self.owner_headers(),
+            json={"title": "Private Scene", "visibility": "private"},
+        )
+        self.assertEqual(scene.status_code, 201, scene.text)
+        scene_id = scene.json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Private Scene"},
+            "content": {"models": []},
+        }
+        revision = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions",
+            headers=self.owner_headers(),
+            json={"manifest": manifest},
+        )
+        self.assertEqual(revision.status_code, 201, revision.text)
+        publish = self.client.patch(
+            f"/api/v1/scenes/{scene_id}",
+            headers=self.owner_headers(),
+            json={"status": "published"},
+        )
+        self.assertEqual(publish.status_code, 200, publish.text)
+        gateway = self.client.post(
+            "/api/v1/gateways",
+            headers=self.owner_headers(),
+            json={"label": "Private Scene gateway"},
+        )
+        self.assertEqual(gateway.status_code, 201, gateway.text)
+        binding = self.client.post(
+            "/api/v1/bindings",
+            headers=self.owner_headers(),
+            json={
+                "gateway_id": gateway.json()["id"],
+                "scene_id": scene_id,
+                "region_name": "Private Region",
+                "region_corner": "<768, 768, 0>",
+                "enabled": True,
+            },
+        )
+        self.assertEqual(binding.status_code, 201, binding.text)
+        response = self.client.post(
+            "/api/v1/sl/region-presence",
+            headers={"X-InRealm-Gateway": gateway.json()["token"]},
+            json={
+                "region_name": "Private Region",
+                "region_corner": "<768, 768, 0>",
+                "gateway_owner_id": "00000000-0000-0000-0000-000000000001",
+                "avatar_id": "00000000-0000-0000-0000-000000000002",
+            },
+        )
+        self.assertEqual(response.status_code, 403, response.text)
 
 
 if __name__ == "__main__":
