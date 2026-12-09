@@ -236,6 +236,50 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(denied.json()["error"]["code"], "scene_forbidden")
 
+    def test_public_parcel_panorama_resolves_without_owner_credentials(self):
+        scene_id = self.create_published_scene(visibility="public")
+        identity = {
+            "grid_id": "agni",
+            "region_id": "88888888-8888-4888-8888-888888888888",
+            "region_handle": 3298534883328,
+            "parcel_id": "99999999-9999-4999-8999-999999999999",
+        }
+        self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": True,
+        })
+        resolved = self.client.get("/api/v1/sl/parcels/panorama/resolve", params=identity)
+        self.assertEqual(resolved.status_code, 200)
+        self.assertEqual(resolved.json()["sceneId"], scene_id)
+
+    def test_private_parcel_panorama_requires_matching_owner_credentials(self):
+        scene_id = self.create_published_scene(visibility="private")
+        identity = {
+            "grid_id": "agni",
+            "region_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "region_handle": 4398046511104,
+            "parcel_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        }
+        self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": True,
+        })
+        anonymous = self.client.get("/api/v1/sl/parcels/panorama/resolve", params=identity)
+        self.assertEqual(anonymous.status_code, 403)
+        self.assertEqual(anonymous.json()["error"]["code"], "scene_forbidden")
+
+    def test_revision_rejects_scene_pack_invalid_asset_path(self):
+        created = self.client.post("/api/v1/scenes", headers=self.auth, json={"title": "Unsafe path"})
+        scene_id = created.json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack", "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Unsafe path"},
+            "content": {"models": [{"id": "chair", "asset": "../../outside.glb"}]},
+        }
+        response = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "invalid_manifest")
+
 
 if __name__ == "__main__":
     unittest.main()
