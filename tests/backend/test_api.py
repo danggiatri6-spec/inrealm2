@@ -1,8 +1,10 @@
+import io
 import json
 import os
 import tempfile
 import unittest
 import uuid
+import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -279,6 +281,89 @@ class BackendApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["error"]["code"], "invalid_manifest")
+
+
+    def test_scene_pack_upload_and_ticket_scoped_asset_delivery(self):
+        created = self.client.post("/api/v1/scenes", headers=self.auth, json={
+            "title": "Asset Delivery", "visibility": "public",
+        })
+        scene_id = created.json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack", "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Asset Delivery"},
+            "content": {"models": [{"id": "cube", "asset": "assets/models/cube.gltf"}]},
+        }
+        revision = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest}
+        )
+        self.assertEqual(revision.status_code, 201)
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("manifest.json", json.dumps(manifest))
+            archive.writestr("assets/models/cube.gltf", json.dumps({
+                "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": []}],
+            }))
+        uploaded = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions/1/pack",
+            headers={**self.auth, "Content-Type": "application/zip"},
+            content=pack.getvalue(),
+        )
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        self.assertEqual(uploaded.json()["assetCount"], 1)
+        self.assertTrue(uploaded.json()["immutable"])
+        duplicate_upload = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions/1/pack",
+            headers={**self.auth, "Content-Type": "application/zip"},
+            content=pack.getvalue(),
+        )
+        self.assertEqual(duplicate_upload.status_code, 409)
+
+        published = self.client.patch(
+            f"/api/v1/scenes/{scene_id}", headers=self.auth, json={"status": "published"}
+        )
+        self.assertEqual(published.status_code, 200)
+        gateway = self.client.post("/api/v1/sl/gateways", headers=self.auth, json={"sl_owner_id": SL_OWNER}).json()
+        self.client.put(f"/api/v1/sl/gateways/{gateway['gatewayId']}/binding", headers=self.auth, json={
+            "scene_id": scene_id, "region_name": "Asset Region", "region_corner": "<0, 0, 0>",
+        })
+        presence = self.client.post("/api/v1/sl/region-presence", headers={
+            "X-InRealm-Gateway": gateway["gatewayToken"],
+        }, json={
+            "region_name": "Asset Region", "region_corner": "<0, 0, 0>",
+            "gateway_owner_id": SL_OWNER, "avatar_id": VISITOR,
+        })
+        ticket = urlparse(presence.json()["url"]).path.rsplit("/", 1)[-1]
+        bootstrap = self.client.get(f"/api/v1/preview/{ticket}")
+        self.assertEqual(bootstrap.status_code, 200)
+        asset_url = bootstrap.json()["assetBaseUrl"] + "assets/models/cube.gltf"
+        asset_path = urlparse(asset_url).path
+        fetched = self.client.get(asset_path)
+        self.assertEqual(fetched.status_code, 200)
+        self.assertEqual(json.loads(fetched.content)["asset"]["version"], "2.0")
+        unreferenced = self.client.get(f"/api/v1/preview/{ticket}/assets/private/secret.txt")
+        self.assertEqual(unreferenced.status_code, 404)
+
+    def test_scene_pack_upload_rejects_manifest_mismatch(self):
+        created = self.client.post("/api/v1/scenes", headers=self.auth, json={"title": "Pack mismatch"})
+        scene_id = created.json()["id"]
+        manifest = {
+            "format": "inrealm-scene-pack", "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Pack mismatch"},
+            "content": {"models": []},
+        }
+        self.client.post(f"/api/v1/scenes/{scene_id}/revisions", headers=self.auth, json={"manifest": manifest})
+        altered = dict(manifest)
+        altered["scene"] = {"id": scene_id, "title": "Different"}
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, "w") as archive:
+            archive.writestr("manifest.json", json.dumps(altered))
+        response = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions/1/pack",
+            headers={**self.auth, "Content-Type": "application/zip"},
+            content=pack.getvalue(),
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"]["code"], "revision_manifest_mismatch")
 
 
 if __name__ == "__main__":
