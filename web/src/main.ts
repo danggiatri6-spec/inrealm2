@@ -125,7 +125,7 @@ function renderScene(data: PreviewBootstrap): void {
   controls.enableZoom = true;
   controls.minDistance = 0.2;
   controls.maxDistance = 250;
-  controls.target.set(0, 1, 0);
+  controls.target.set(0, 0, 0);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x526070, 1.5));
   const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
@@ -203,7 +203,36 @@ function renderScene(data: PreviewBootstrap): void {
 }
 
 async function start(): Promise<void> {
-  const match = window.location.pathname.match(/^\/preview\/([^/]+)\/?$/);
+  if (window.location.pathname === "/demo/cube" || window.location.pathname === "/demo/cube/") {
+    const demo: PreviewBootstrap = {
+      mode: "read-only-preview",
+      sceneId: "scene_cube_test",
+      title: "InRealm Cube Test",
+      description: "A minimal static glTF cube renderer smoke test.",
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      ticketScope: "read-only-scene-preview",
+      assetBaseUrl: window.location.origin,
+      manifest: {
+        format: "inrealm-scene-pack",
+        formatVersion: 1,
+        scene: { id: "scene_cube_test", title: "InRealm Cube Test" },
+        content: {
+          models: [{
+            id: "test_cube",
+            name: "Blue Test Cube",
+            asset: "assets/models/cube.gltf",
+            position: [0, 0, 0],
+            rotation: [0, 0, 0, 1],
+            scale: [1, 1, 1],
+          }],
+        },
+      },
+    };
+    renderScene(demo);
+    return;
+  }
+
+  const match = window.location.pathname.match(/^\\/preview\\/([^/]+)\\/?$/);
   if (!match) {
     showError("Open an InRealm visitor preview link to view a Scene.");
     return;
