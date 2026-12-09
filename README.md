@@ -10,6 +10,10 @@ InRealm2 is initially a lightweight Scene creation, packaging, preview, and mana
 - Manage, share, claim, and authorize Scene Packs.
 - Connect Second Life regions to InRealm2 through an in-world LSL gateway.
 
+## Shared implementation contract
+
+The cross-workstream Scene Pack, API, coordinate, preview-ticket, and security contract is defined in [Shared Data Contract v1](docs/contracts/shared-data-contract-v1.md). All implementation branches must follow this contract or propose a versioned change before diverging.
+
 ## Explicit non-goals for the initial release
 
 - No avatar entry into an InRealm Scene.
@@ -42,4 +46,7 @@ The initial SL integration is a region-side LSL connector. It detects avatars pr
 
 ## Current implementation status
 
-This repository was initialized with the product boundary and integration contract. Backend endpoint implementation and web Scene preview are subsequent implementation tasks.
+- Product boundary and SL integration contract documented.
+- Shared Scene Pack/API v1 contract committed.
+- LSL region gateway prototype exists.
+- Backend API, Scene Pack import/export, web Scene preview, and automated security tests remain implementation work.
