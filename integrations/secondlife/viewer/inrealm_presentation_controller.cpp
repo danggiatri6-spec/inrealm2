@@ -40,7 +40,10 @@ bool InRealmPresentationController::beginAssetLoading(
     if (mState != PresentationState::Authenticating ||
         descriptor.scene_id.empty() ||
         descriptor.region_id.empty() ||
-        descriptor.panorama_asset_uri.empty() ||
+        descriptor.parcel_id.empty() ||
+        descriptor.panorama_asset_uri.rfind("https://", 0) != 0 ||
+        !descriptor.preserve_live_sl_avatar ||
+        !descriptor.preserve_worn_attachments ||
         !std::isfinite(descriptor.panorama_rotation_degrees) ||
         !std::isfinite(descriptor.exposure) ||
         descriptor.exposure <= 0.0f)
