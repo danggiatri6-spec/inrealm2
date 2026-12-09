@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InRealm2 Scene Preview</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0d10; color: #e8eaed; font-family: system-ui, sans-serif; }
+    #c { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: absolute; left: 12px; bottom: 12px; padding: 10px 14px;
+      background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; font-size: 13px; max-width: min(420px, 90vw); line-height: 1.4;
+      backdrop-filter: blur(6px);
+    }
+    #hud strong { color: #9ecbff; }
+    #err {
+      position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.75); padding: 24px; text-align: center;
+    }
+    #err.visible { display: flex; }
+    #err .box { background: #1a1f27; border: 1px solid #3a4555; border-radius: 12px; padding: 20px 24px; max-width: 480px; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud">Loading scene…</div>
+  <div id="err"><div class="box"><h2>Preview unavailable</h2><p id="errMsg"></p></div></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const hud = document.getElementById('hud');
+    const errBox = document.getElementById('err');
+    const errMsg = document.getElementById('errMsg');
+
+    function fail(msg) {
+      errMsg.textContent = msg;
+      errBox.classList.add('visible');
+      hud.textContent = '';
+    }
+
+    // Ticket is the last path segment of /preview/{ticket}
+    const parts = location.pathname.split('/').filter(Boolean);
+    const ticket = parts[parts.length - 1];
+    if (!ticket || ticket === 'preview') {
+      fail('Missing preview ticket in URL.');
+      throw new Error('no ticket');
+    }
+
+    // Fetch bootstrap JSON. Prefer Accept header so the same path can serve HTML or JSON.
+    async function loadBootstrap() {
+      const res = await fetch(`/api/v1/preview/${encodeURIComponent(ticket)}`);
+      if (!res.ok) {
+        const t = await res.text();
+        throw new Error(`Ticket error (${res.status}): ${t.slice(0, 200)}`);
+      }
+      return res.json();
+    }
+
+    const canvas = document.getElementById('c');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0d10);
+
+    const camera = new THREE.PerspectiveCamera(70, 2, 0.1, 5000);
+    camera.position.set(0, 1.6, 4);
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.target.set(0, 1.2, 0);
+    controls.maxDistance = 200;
+    controls.minDistance = 0.5;
+
+    // Soft fill so models are visible without environment
+    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+    const dir = new THREE.DirectionalLight(0xffffff, 0.85);
+    dir.position.set(5, 10, 7);
+    scene.add(dir);
+
+    function resize() {
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (canvas.width !== w || canvas.height !== h) {
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    function animate() {
+      resize();
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+    animate();
+
+    function assetUrl(assets, path) {
+      const a = assets.find(x => x.path === path);
+      return a ? a.url : null;
+    }
+
+    async function applyEnvironment(manifest, assets) {
+      const env = manifest?.content?.environment;
+      if (!env || env.type !== 'equirectangular' || !env.image) return;
+      const url = assetUrl(assets, env.image);
+      if (!url) return;
+      const loader = new THREE.TextureLoader();
+      const tex = await new Promise((resolve, reject) => {
+        loader.load(url, resolve, undefined, reject);
+      });
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      scene.background = tex;
+      scene.environment = tex;
+      if (typeof env.exposure === 'number' && env.exposure > 0) {
+        renderer.toneMappingExposure = env.exposure;
+      }
+      // Optional yaw
+      if (typeof env.rotationDegrees === 'number' && env.rotationDegrees !== 0) {
+        // Rotate the whole scene root later if needed; for skybox, rotate camera start
+        const rad = THREE.MathUtils.degToRad(env.rotationDegrees);
+        camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), rad);
+      }
+    }
+
+    async function loadModels(manifest, assets) {
+      const models = manifest?.content?.models || [];
+      const loader = new GLTFLoader();
+      for (const m of models) {
+        const url = assetUrl(assets, m.asset);
+        if (!url) continue;
+        try {
+          const gltf = await new Promise((resolve, reject) => {
+            loader.load(url, resolve, undefined, reject);
+          });
+          const obj = gltf.scene;
+          if (Array.isArray(m.position) && m.position.length === 3) {
+            obj.position.fromArray(m.position);
+          }
+          if (Array.isArray(m.rotation) && m.rotation.length === 4) {
+            obj.quaternion.fromArray(m.rotation);
+          }
+          if (Array.isArray(m.scale) && m.scale.length === 3) {
+            obj.scale.fromArray(m.scale);
+          }
+          scene.add(obj);
+        } catch (e) {
+          console.warn('Model load failed', m.asset, e);
+        }
+      }
+    }
+
+    try {
+      const data = await loadBootstrap();
+      hud.innerHTML = `<strong>${escapeHtml(data.title || data.scene_id)}</strong><br/>rev ${data.revision_number} · orbit / pan / zoom`;
+      await applyEnvironment(data.manifest, data.assets || []);
+      await loadModels(data.manifest, data.assets || []);
+    } catch (e) {
+      console.error(e);
+      fail(e.message || String(e));
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+  </script>
+</body>
+</html>

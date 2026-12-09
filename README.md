@@ -1,54 +1,91 @@
-# InRealm2
+# InRealm2 (local runnable)
 
-InRealm2 is initially a lightweight Scene creation, packaging, preview, and management platform. A Scene is a viewable 3D composition, not an enterable virtual space.
+Lightweight Scene creation, packaging, preview, and Second Life region handoff.
 
-## Initial product scope
+A **Scene** is a viewable 3D composition (equirectangular environment + static glTF), **not** an enterable virtual world.
 
-- Create and edit a Scene.
-- Save and export a Scene as a portable Scene Pack.
-- Preview a Scene in a web viewer (orbit, pan, zoom).
-- Manage, share, claim, and authorize Scene Packs.
-- Connect Second Life regions to InRealm2 through an in-world LSL gateway.
+## What works locally
 
-## Shared implementation contract
+| Piece | Status |
+|-------|--------|
+| Scene Pack v1 (validate / import / export) | ✅ |
+| Backend API (Scenes, revisions, assets, gateways, tickets) | ✅ |
+| Web Scene Viewer (Three.js orbit/pan/zoom) | ✅ |
+| SL LSL region gateway (hardened prototype) | ✅ |
+| Content-addressed local asset storage | ✅ |
+| Preview tickets + short-lived asset grants | ✅ |
 
-The cross-workstream Scene Pack, API, coordinate, preview-ticket, and security contract is defined in [Shared Data Contract v1](docs/contracts/shared-data-contract-v1.md). All implementation branches must follow this contract or propose a versioned change before diverging.
+## Quick start
 
-## Explicit non-goals for the initial release
+```bash
+cd inrealm2
+chmod +x scripts/run_local.sh
+./scripts/run_local.sh
+```
 
-- No avatar entry into an InRealm Scene.
-- No avatar locomotion, collision, or physics simulation.
-- No multiplayer Scene simulation or real-time avatar synchronization.
-- No modification or fork requirement for the Second Life Viewer.
-- No requirement to transfer Second Life inventory or assets to InRealm.
+In another terminal:
 
-## Second Life integration
+```bash
+source .venv/bin/activate
+export PYTHONPATH=$PWD
+python scripts/seed_demo.py
+```
 
-The initial SL integration is a region-side LSL connector. It detects avatars present in a configured region, requests the corresponding Scene landing URL from the InRealm2 backend, and asks the SL Viewer to open that URL with `llLoadURL`.
+Open the `preview_url` printed by the seed script in a browser.
 
-**Viewer limitation:** LSL cannot silently force a viewer to open an external browser or web page. `llLoadURL` presents a viewer confirmation prompt; each visitor decides whether to open it. The connector must not claim that opening is automatic or guaranteed.
+- API docs: http://127.0.0.1:8000/docs  
+- Health: http://127.0.0.1:8000/api/health  
+- Owner API key (default): `dev-owner-key-change-me`  
+  Send as `X-API-Key` or `Authorization: Bearer …`
 
-## Architecture boundary
+## Owner API (summary)
 
-- **SL LSL Gateway:** region presence detection and outbound HTTPS requests only.
-- **InRealm2 API:** validates the gateway, maps region identifiers to published Scenes, and issues short-lived visitor links.
-- **Web Scene Viewer:** displays the selected Scene as a non-enterable 3D preview.
-- **Scene Pack:** portable scene manifest and assets, independent of SL Viewer internals.
+```http
+POST   /api/v1/scenes
+GET    /api/v1/scenes
+GET    /api/v1/scenes/{id}
+PATCH  /api/v1/scenes/{id}
+POST   /api/v1/scenes/{id}/duplicate
+PUT    /api/v1/scenes/{id}/assets/{assetPath}
+POST   /api/v1/scenes/{id}/revisions
+POST   /api/v1/gateways          # returns one-time token
+POST   /api/v1/gateways/{id}/revoke
+POST   /api/v1/bindings
+POST   /api/v1/sl/region-presence   # gateway auth via X-InRealm-Gateway
+GET    /api/v1/preview/{ticket}
+GET    /api/v1/delivery/assets/{grant}
+GET    /preview/{ticket}            # HTML viewer shell
+```
 
-## Security baseline
+## Second Life
 
-- Never request or store a user's SL password.
-- Treat an SL UUID as an external identity identifier, not proof of account ownership by itself.
-- Authenticate gateways with a revocable per-gateway credential; do not embed a shared platform secret in public LSL source.
-- Issue short-lived, scoped visitor URLs. Do not expose private Scene storage credentials to LSL.
-- Rate-limit requests and avoid repeatedly prompting the same visitor.
-- Respect parcel/region script permissions and visitor choice.
+1. Create a gateway (`POST /api/v1/gateways`) and save the one-time token.
+2. Bind it to a **published** Scene (`POST /api/v1/bindings`).
+3. Edit `integrations/secondlife/lsl/inrealm2_region_gateway.lsl`:
+   - set `API_URL` to your reachable backend (not `127.0.0.1` from inside SL unless you tunnel)
+   - set `GATEWAY_TOKEN`
+4. Drop the script in a prim in the target region.
 
-## Current implementation status
+`llLoadURL` always shows a confirmation dialog; opening is never automatic.
 
-- Product boundary, SL integration contract, and shared Scene Pack/API v1 contract are documented.
-- Scene Pack v1 manifest schema, safe ZIP import/export, Save As identity handling, unit tests, and CI validation are merged.
-- LSL region gateway prototype exists; hardened request lifecycle and retry/prompt handling are under review.
-- Backend Scene API, gateway credential/binding management, and preview-ticket service are in review.
-- Three.js web Scene Viewer scaffold is in review; end-to-end asset delivery is not yet connected.
-- Full cross-service security/integration audit remains outstanding.
+## Project layout
+
+```
+backend/app/          FastAPI app, models, routers
+web/viewer/           Three.js read-only preview
+packages/scene_pack/  Safe Scene Pack v1 library
+integrations/…/lsl/   Region gateway
+scripts/              run_local.sh, seed_demo.py
+docs/contracts/       Shared implementation contracts
+data/                 SQLite DB + content-addressed blobs (local)
+```
+
+## Explicit non-goals (unchanged)
+
+- No avatar entry, locomotion, physics, or multiplayer simulation
+- No SL Viewer modification
+- No SL inventory/asset transfer into InRealm
+
+## Contracts
+
+See `docs/contracts/shared-data-contract-v1.md` and `docs/contracts/scene-asset-panorama-delivery-v1.md`.
