@@ -1,0 +1,11 @@
+diff --git a/indra/newview/CMakeLists.txt b/indra/newview/CMakeLists.txt
+--- a/indra/newview/CMakeLists.txt
++++ b/indra/newview/CMakeLists.txt
+@@ -678,6 +678,8 @@
+     llhudrender.cpp
+     llhudtext.cpp
+     llhudview.cpp
++    inrealm_presentation_controller.cpp
++    inrealm_viewer_bridge.cpp
+     llinventorybridge.cpp
+     llinventoryfilter.cpp
