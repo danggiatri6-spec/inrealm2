@@ -35,7 +35,7 @@ Open the `preview_url` printed by the seed script in a browser.
 
 - API docs: http://127.0.0.1:8000/docs  
 - Health: http://127.0.0.1:8000/api/health  
-- Owner API key (default): `dev-owner-key-change-me`  
+- Owner API key: generated randomly by `scripts/run_local.sh` when not supplied. The script prints the generated local key once at startup. For persistent access, set `INREALM_OWNER_API_KEY` yourself before launch. Production requires a secret of at least 32 characters.  
   Send as `X-API-Key` or `Authorization: Bearer …`
 
 ## Owner API (summary)
@@ -62,7 +62,7 @@ GET    /preview/{ticket}            # HTML viewer shell
 1. Create a gateway (`POST /api/v1/gateways`) and save the one-time token.
 2. Bind it to a **published** Scene (`POST /api/v1/bindings`).
 3. Edit `integrations/secondlife/lsl/inrealm2_region_gateway.lsl`:
-   - set `API_URL` to your reachable backend (not `127.0.0.1` from inside SL unless you tunnel)
+   - replace the `YOUR-INREALM2-HOST` placeholder with your publicly reachable HTTPS backend host
    - set `GATEWAY_TOKEN`
 4. Drop the script in a prim in the target region.
 
@@ -80,7 +80,7 @@ docs/contracts/       Shared implementation contracts
 data/                 SQLite DB + content-addressed blobs (local)
 ```
 
-## Explicit non-goals (unchanged)
+## Current security configuration\n\n- Configure browser origins with comma-separated `INREALM_CORS_ORIGINS`; wildcard origins are rejected.\n- Owner API authentication has no shared default key.\n- Uploads are size-limited while reading the request body.\n- Preview tickets are single-use and preview delivery checks that the Scene remains published.\n\n## Explicit non-goals (unchanged)
 
 - No avatar entry, locomotion, physics, or multiplayer simulation
 - No SL Viewer modification
