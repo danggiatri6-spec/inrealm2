@@ -36,9 +36,10 @@ bool InRealmVisibilityPolicy::shouldRender(
             return !mOptions.hide_sl_world_geometry;
         case ViewerObjectKind::Unknown:
         default:
-            // Fail closed while presentation is active: unclassified SL world
-            // geometry must not leak into the private panorama presentation.
-            return false;
+            // Classification is not proof that an object is world geometry.
+            // Preserve unknown content until a concrete Viewer hook can prove
+            // it belongs to a world-only partition.
+            return true;
     }
 }
 
@@ -55,6 +56,9 @@ bool InRealmVisibilityPolicy::shouldPick(
         case ViewerObjectKind::AvatarBody:
         case ViewerObjectKind::AvatarAttachment:
         case ViewerObjectKind::AvatarHud:
+        case ViewerObjectKind::Unknown:
+            // Keep unknown interactions intact; only suppress categories
+            // positively identified as non-interactive world presentation.
             return true;
         case ViewerObjectKind::AvatarNameTag:
         case ViewerObjectKind::AvatarShadow:
@@ -63,10 +67,10 @@ bool InRealmVisibilityPolicy::shouldPick(
         case ViewerObjectKind::Water:
         case ViewerObjectKind::Grass:
         case ViewerObjectKind::Tree:
-        case ViewerObjectKind::Unknown:
-        default:
             return false;
     }
+
+    return true;
 }
 
 } // namespace inrealm
