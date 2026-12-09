@@ -1,0 +1,384 @@
+"""InRealm2 API v1 reference backend (FastAPI + SQLite)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def new_id(prefix: str) -> str:
+    return prefix + "_" + uuid.uuid4().hex
+
+
+class SceneCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=4000)
+    visibility: str = Field(default="private", pattern="^(private|unlisted|public)$")
+
+
+class ScenePatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=4000)
+    visibility: str | None = Field(default=None, pattern="^(private|unlisted|public)$")
+    status: str | None = Field(default=None, pattern="^(draft|published|archived)$")
+
+
+class RevisionCreate(BaseModel):
+    manifest: dict[str, Any]
+
+
+class DuplicateScene(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+
+
+class GatewayBinding(BaseModel):
+    scene_id: str
+    region_name: str = Field(min_length=1, max_length=128)
+    region_corner: str = Field(min_length=1, max_length=128)
+    enabled: bool = True
+
+
+class PresenceRequest(BaseModel):
+    region_name: str = Field(min_length=1, max_length=128)
+    region_corner: str = Field(min_length=1, max_length=128)
+    gateway_owner_id: str
+    avatar_id: str
+
+
+def validate_manifest(manifest: Any, expected_scene_id: str | None = None) -> None:
+    if not isinstance(manifest, dict):
+        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Manifest must be an object"})
+    if set(manifest) != {"format", "formatVersion", "scene", "content"}:
+        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Manifest has missing or unsupported top-level fields"})
+    if manifest.get("format") != "inrealm-scene-pack" or manifest.get("formatVersion") != 1:
+        raise HTTPException(422, detail={"code": "unsupported_manifest", "message": "Only Scene Pack format v1 is supported"})
+    scene = manifest.get("scene")
+    content = manifest.get("content")
+    if not isinstance(scene, dict) or not isinstance(scene.get("id"), str) or not isinstance(scene.get("title"), str):
+        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Scene id and title are required"})
+    if expected_scene_id and scene["id"] != expected_scene_id:
+        raise HTTPException(422, detail={"code": "scene_id_mismatch", "message": "Manifest scene.id must match the Scene record"})
+    if not isinstance(content, dict) or not (isinstance(content.get("environment"), dict) or isinstance(content.get("models"), list)):
+        raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Content must include an environment or models"})
+    # Detailed path, file, glTF, and archive validation is performed by the Scene Pack package.
+
+
+def create_app(database_path: str | Path | None = None) -> FastAPI:
+    db_path = str(database_path or os.getenv("INREALM_DATABASE", "inrealm.sqlite3"))
+
+    def connect() -> sqlite3.Connection:
+        connection = sqlite3.connect(db_path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
+
+    def initialize() -> None:
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        with connect() as db:
+            db.executescript("""
+            CREATE TABLE IF NOT EXISTS scenes (
+                id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                visibility TEXT NOT NULL CHECK (visibility IN ('private','unlisted','public')),
+                status TEXT NOT NULL CHECK (status IN ('draft','published','archived')),
+                revision INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS scene_revisions (
+                id TEXT PRIMARY KEY,
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                revision_number INTEGER NOT NULL,
+                manifest_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(scene_id, revision_number)
+            );
+            CREATE TABLE IF NOT EXISTS gateways (
+                id TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                revoked_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS region_bindings (
+                gateway_id TEXT PRIMARY KEY REFERENCES gateways(id) ON DELETE CASCADE,
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                region_name TEXT NOT NULL,
+                region_corner TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS preview_tickets (
+                token_hash TEXT PRIMARY KEY,
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                revision_number INTEGER NOT NULL,
+                visitor_id TEXT NOT NULL,
+                gateway_id TEXT NOT NULL REFERENCES gateways(id) ON DELETE CASCADE,
+                region_name TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tickets_rate ON preview_tickets(gateway_id, visitor_id, created_at);
+            """)
+    initialize()
+    app = FastAPI(title="InRealm2 API", version="1.0.0")
+    app.state.db_path = db_path
+
+    @app.exception_handler(HTTPException)
+    async def http_error_handler(request: Request, exc: HTTPException):
+        detail = exc.detail
+        if isinstance(detail, dict) and "code" in detail:
+            error = detail
+        else:
+            error = {"code": "request_failed", "message": str(detail)}
+        return JSONResponse(status_code=exc.status_code, content={"error": {
+            "code": error["code"],
+            "message": error.get("message", "The request could not be processed"),
+            "requestId": getattr(request.state, "request_id", "req_unknown"),
+        }})
+
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        request.state.request_id = "req_" + uuid.uuid4().hex[:16]
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        return response
+
+    def get_user(authorization: str | None = Header(default=None)) -> str:
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(401, detail={"code": "unauthorized", "message": "Bearer authentication is required"})
+        token = authorization[7:].strip()
+        try:
+            mapping = json.loads(os.getenv("INREALM_USER_TOKENS", "{}"))
+        except json.JSONDecodeError:
+            raise HTTPException(500, detail={"code": "server_configuration_error", "message": "User token configuration is invalid"})
+        user_id = mapping.get(token) if isinstance(mapping, dict) else None
+        if not isinstance(user_id, str) or not user_id:
+            raise HTTPException(401, detail={"code": "unauthorized", "message": "Invalid bearer token"})
+        return user_id
+
+    def get_gateway(x_inrealm_gateway: str | None = Header(default=None, alias="X-InRealm-Gateway")) -> sqlite3.Row:
+        if not x_inrealm_gateway:
+            raise HTTPException(401, detail={"code": "invalid_gateway", "message": "Gateway credential is required"})
+        with connect() as db:
+            row = db.execute("SELECT * FROM gateways WHERE token_hash = ? AND revoked_at IS NULL", (digest(x_inrealm_gateway),)).fetchone()
+        if row is None:
+            raise HTTPException(401, detail={"code": "invalid_gateway", "message": "Gateway credential is invalid or revoked"})
+        return row
+
+    def owned_scene(db: sqlite3.Connection, scene_id: str, owner_id: str) -> sqlite3.Row:
+        row = db.execute("SELECT * FROM scenes WHERE id = ? AND owner_id = ?", (scene_id, owner_id)).fetchone()
+        if row is None:
+            raise HTTPException(404, detail={"code": "not_found", "message": "Scene not found"})
+        return row
+
+    @app.get("/health")
+    def health():
+        return {"status": "ok", "service": "inrealm2-api", "apiVersion": "v1"}
+
+    @app.post("/api/v1/scenes", status_code=201)
+    def create_scene(body: SceneCreate, owner_id: str = Depends(get_user)):
+        now = iso(utcnow())
+        scene_id = new_id("scene")
+        with connect() as db:
+            db.execute(
+                "INSERT INTO scenes(id,owner_id,title,description,visibility,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,'draft',0,?,?)",
+                (scene_id, owner_id, body.title, body.description, body.visibility, now, now),
+            )
+        return {"id": scene_id, "title": body.title, "description": body.description,
+                "visibility": body.visibility, "status": "draft", "revision": 0, "createdAt": now, "updatedAt": now}
+
+    @app.get("/api/v1/scenes")
+    def list_scenes(owner_id: str = Depends(get_user)):
+        with connect() as db:
+            rows = db.execute("SELECT * FROM scenes WHERE owner_id = ? ORDER BY updated_at DESC", (owner_id,)).fetchall()
+        return {"items": [dict(row) for row in rows]}
+
+    @app.get("/api/v1/scenes/{scene_id}")
+    def get_scene(scene_id: str, owner_id: str = Depends(get_user)):
+        with connect() as db:
+            row = owned_scene(db, scene_id, owner_id)
+            revision = db.execute("SELECT manifest_json,created_at FROM scene_revisions WHERE scene_id=? AND revision_number=?",
+                                  (scene_id, row["revision"])).fetchone() if row["revision"] else None
+        result = dict(row)
+        result["currentManifest"] = json.loads(revision["manifest_json"]) if revision else None
+        return result
+
+    @app.patch("/api/v1/scenes/{scene_id}")
+    def patch_scene(scene_id: str, body: ScenePatch, owner_id: str = Depends(get_user)):
+        changes = body.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(400, detail={"code": "empty_patch", "message": "No fields supplied"})
+        with connect() as db:
+            row = owned_scene(db, scene_id, owner_id)
+            if changes.get("status") == "published" and row["revision"] == 0:
+                raise HTTPException(409, detail={"code": "revision_required", "message": "A Scene needs a saved revision before publishing"})
+            assignments = ", ".join(f"{key} = ?" for key in changes)
+            values = list(changes.values()) + [iso(utcnow()), scene_id, owner_id]
+            db.execute(f"UPDATE scenes SET {assignments}, updated_at = ? WHERE id = ? AND owner_id = ?", values)
+            updated = owned_scene(db, scene_id, owner_id)
+        return dict(updated)
+
+    @app.post("/api/v1/scenes/{scene_id}/revisions", status_code=201)
+    def save_revision(scene_id: str, body: RevisionCreate, owner_id: str = Depends(get_user)):
+        with connect() as db:
+            scene = owned_scene(db, scene_id, owner_id)
+            validate_manifest(body.manifest, scene_id)
+            revision = scene["revision"] + 1
+            revision_id = new_id("rev")
+            now = iso(utcnow())
+            encoded = json.dumps(body.manifest, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+            db.execute("INSERT INTO scene_revisions(id,scene_id,revision_number,manifest_json,created_at) VALUES(?,?,?,?,?)",
+                       (revision_id, scene_id, revision, encoded, now))
+            db.execute("UPDATE scenes SET revision=?,updated_at=? WHERE id=?", (revision, now, scene_id))
+        return {"id": revision_id, "sceneId": scene_id, "revision": revision, "createdAt": now}
+
+    @app.post("/api/v1/scenes/{scene_id}/duplicate", status_code=201)
+    def duplicate_scene(scene_id: str, body: DuplicateScene, owner_id: str = Depends(get_user)):
+        with connect() as db:
+            source = owned_scene(db, scene_id, owner_id)
+            if source["revision"] == 0:
+                raise HTTPException(409, detail={"code": "revision_required", "message": "Cannot duplicate a Scene without a saved revision"})
+            revision_row = db.execute("SELECT manifest_json FROM scene_revisions WHERE scene_id=? AND revision_number=?",
+                                      (scene_id, source["revision"])).fetchone()
+            manifest = json.loads(revision_row["manifest_json"])
+            copied_id = new_id("scene")
+            manifest["scene"]["sourceSceneId"] = scene_id
+            manifest["scene"]["id"] = copied_id
+            if body.title:
+                manifest["scene"]["title"] = body.title
+            now = iso(utcnow())
+            db.execute("INSERT INTO scenes(id,owner_id,title,description,visibility,status,revision,created_at,updated_at) VALUES(?,?,?,?,?,'draft',1,?,?)",
+                       (copied_id, owner_id, body.title or source["title"], source["description"], source["visibility"], now, now))
+            db.execute("INSERT INTO scene_revisions(id,scene_id,revision_number,manifest_json,created_at) VALUES(?,?,?,?,?)",
+                       (new_id("rev"), copied_id, 1, json.dumps(manifest, ensure_ascii=False), now))
+        return {"id": copied_id, "sourceSceneId": scene_id, "revision": 1, "status": "draft", "createdAt": now}
+
+    @app.post("/api/v1/sl/gateways", status_code=201)
+    def create_gateway(owner_id: str = Depends(get_user)):
+        gateway_id = new_id("gw")
+        token = secrets.token_urlsafe(32)
+        now = iso(utcnow())
+        with connect() as db:
+            db.execute("INSERT INTO gateways(id,owner_id,token_hash,created_at) VALUES(?,?,?,?)",
+                       (gateway_id, owner_id, digest(token), now))
+        return {"gatewayId": gateway_id, "gatewayToken": token, "createdAt": now,
+                "warning": "Store this token securely; it is shown only once."}
+
+    @app.post("/api/v1/sl/gateways/{gateway_id}/rotate")
+    def rotate_gateway(gateway_id: str, owner_id: str = Depends(get_user)):
+        token = secrets.token_urlsafe(32)
+        with connect() as db:
+            row = db.execute("SELECT id FROM gateways WHERE id=? AND owner_id=? AND revoked_at IS NULL",
+                             (gateway_id, owner_id)).fetchone()
+            if row is None:
+                raise HTTPException(404, detail={"code": "not_found", "message": "Gateway not found"})
+            db.execute("UPDATE gateways SET token_hash=? WHERE id=?", (digest(token), gateway_id))
+        return {"gatewayId": gateway_id, "gatewayToken": token, "warning": "Store this token securely; it is shown only once."}
+
+    @app.delete("/api/v1/sl/gateways/{gateway_id}", status_code=204)
+    def revoke_gateway(gateway_id: str, owner_id: str = Depends(get_user)):
+        now = iso(utcnow())
+        with connect() as db:
+            cursor = db.execute("UPDATE gateways SET revoked_at=? WHERE id=? AND owner_id=? AND revoked_at IS NULL",
+                                (now, gateway_id, owner_id))
+            if cursor.rowcount == 0:
+                raise HTTPException(404, detail={"code": "not_found", "message": "Gateway not found"})
+        return None
+
+    @app.put("/api/v1/sl/gateways/{gateway_id}/binding")
+    def bind_gateway(gateway_id: str, body: GatewayBinding, owner_id: str = Depends(get_user)):
+        with connect() as db:
+            gateway = db.execute("SELECT id FROM gateways WHERE id=? AND owner_id=? AND revoked_at IS NULL",
+                                 (gateway_id, owner_id)).fetchone()
+            scene = owned_scene(db, body.scene_id, owner_id)
+            if gateway is None:
+                raise HTTPException(404, detail={"code": "not_found", "message": "Gateway not found"})
+            if scene["status"] != "published":
+                raise HTTPException(409, detail={"code": "scene_not_published", "message": "Only published Scenes can be bound"})
+            db.execute("""INSERT INTO region_bindings(gateway_id,scene_id,region_name,region_corner,enabled)
+                          VALUES(?,?,?,?,?) ON CONFLICT(gateway_id) DO UPDATE SET scene_id=excluded.scene_id,
+                          region_name=excluded.region_name,region_corner=excluded.region_corner,enabled=excluded.enabled""",
+                       (gateway_id, body.scene_id, body.region_name, body.region_corner, int(body.enabled)))
+        return {"gatewayId": gateway_id, "sceneId": body.scene_id, "regionName": body.region_name,
+                "regionCorner": body.region_corner, "enabled": body.enabled}
+
+    @app.post("/api/v1/sl/region-presence")
+    def region_presence(body: PresenceRequest, gateway: sqlite3.Row = Depends(get_gateway)):
+        try:
+            visitor_id = str(uuid.UUID(body.avatar_id))
+            owner_id = str(uuid.UUID(body.gateway_owner_id))
+        except ValueError:
+            raise HTTPException(400, detail={"code": "invalid_request", "message": "Avatar and gateway owner IDs must be UUIDs"})
+        if owner_id != gateway["owner_id"]:
+            raise HTTPException(403, detail={"code": "gateway_owner_mismatch", "message": "Gateway owner does not match credential"})
+        now = utcnow()
+        with connect() as db:
+            binding = db.execute("SELECT * FROM region_bindings WHERE gateway_id=? AND enabled=1",
+                                 (gateway["id"],)).fetchone()
+            if binding is None or binding["region_name"] != body.region_name or binding["region_corner"] != body.region_corner:
+                raise HTTPException(404, detail={"code": "scene_binding_not_found", "message": "No Scene is configured for this region"})
+            scene = db.execute("SELECT * FROM scenes WHERE id=? AND status='published' AND visibility IN ('public','unlisted')",
+                               (binding["scene_id"],)).fetchone()
+            if scene is None:
+                raise HTTPException(404, detail={"code": "scene_not_found", "message": "Published Scene is unavailable"})
+            recent = db.execute("SELECT created_at FROM preview_tickets WHERE gateway_id=? AND visitor_id=? ORDER BY created_at DESC LIMIT 1",
+                                (gateway["id"], visitor_id)).fetchone()
+            if recent:
+                last = datetime.fromisoformat(recent["created_at"].replace("Z", "+00:00"))
+                if now - last < timedelta(seconds=30):
+                    raise HTTPException(429, detail={"code": "rate_limited", "message": "Please wait before requesting another preview"})
+            raw_ticket = secrets.token_urlsafe(32)
+            expires = now + timedelta(minutes=5)
+            db.execute("INSERT INTO preview_tickets(token_hash,scene_id,revision_number,visitor_id,gateway_id,region_name,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                       (digest(raw_ticket), scene["id"], scene["revision"], visitor_id, gateway["id"], body.region_name, iso(expires), iso(now)))
+        base_url = os.getenv("INREALM_PUBLIC_BASE_URL", "https://inrealm.example").rstrip("/")
+        return {"avatar_id": visitor_id, "url": base_url + "/preview/" + raw_ticket}
+
+    @app.get("/preview/{ticket}")
+    def redeem_preview(ticket: str):
+        with connect() as db:
+            row = db.execute("""SELECT t.*,s.title,s.description,s.visibility,s.status
+                                FROM preview_tickets t JOIN scenes s ON s.id=t.scene_id
+                                WHERE t.token_hash=?""", (digest(ticket),)).fetchone()
+            if row is None:
+                raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview link is invalid or expired"})
+            expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
+            if utcnow() >= expires:
+                raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview link is invalid or expired"})
+            revision = db.execute("SELECT manifest_json FROM scene_revisions WHERE scene_id=? AND revision_number=?",
+                                  (row["scene_id"], row["revision_number"])).fetchone()
+            if revision is None:
+                raise HTTPException(404, detail={"code": "preview_not_found", "message": "Preview content is unavailable"})
+        return {"mode": "read-only-preview", "sceneId": row["scene_id"], "title": row["title"],
+                "description": row["description"], "manifest": json.loads(revision["manifest_json"]),
+                "expiresAt": row["expires_at"], "visitorScoped": True}
+
+    return app
+
+
+app = create_app()
