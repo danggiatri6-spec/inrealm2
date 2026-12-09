@@ -182,5 +182,56 @@ class BackendApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+    def test_parcel_panorama_binding_resolves_exact_sl_parcel(self):
+        scene_id = self.create_published_scene()
+        identity = {
+            "grid_id": "agni",
+            "region_id": "33333333-3333-4333-8333-333333333333",
+            "region_handle": 1099511627776,
+            "parcel_id": "44444444-4444-4444-8444-444444444444",
+        }
+        binding = self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": True,
+        })
+        self.assertEqual(binding.status_code, 200)
+        self.assertEqual(binding.json()["revision"], 1)
+
+        resolved = self.client.get("/api/v1/sl/parcels/panorama/resolve", headers=self.auth, params=identity)
+        self.assertEqual(resolved.status_code, 200)
+        self.assertEqual(resolved.json()["presentationMode"], "panorama")
+        self.assertEqual(resolved.json()["sceneId"], scene_id)
+        self.assertEqual(resolved.json()["bindingRevision"], 1)
+        self.assertEqual(resolved.json()["assetDelivery"]["status"], "not_configured")
+
+        wrong_parcel = self.client.get("/api/v1/sl/parcels/panorama/resolve", headers=self.auth, params={
+            **identity, "parcel_id": "55555555-5555-4555-8555-555555555555",
+        })
+        self.assertEqual(wrong_parcel.status_code, 404)
+
+        updated = self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": False,
+        })
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["revision"], 2)
+        inactive = self.client.get("/api/v1/sl/parcels/panorama/resolve", headers=self.auth, params=identity)
+        self.assertEqual(inactive.status_code, 404)
+
+    def test_private_parcel_panorama_is_owner_scoped(self):
+        scene_id = self.create_published_scene(visibility="private")
+        identity = {
+            "grid_id": "agni",
+            "region_id": "66666666-6666-4666-8666-666666666666",
+            "region_handle": 2199023255552,
+            "parcel_id": "77777777-7777-4777-8777-777777777777",
+        }
+        self.client.put("/api/v1/sl/parcels/panorama-binding", headers=self.auth, json={
+            **identity, "scene_id": scene_id, "active": True,
+        })
+        os.environ["INREALM_USER_TOKENS"] = json.dumps({OWNER_TOKEN: "other-owner"})
+        denied = self.client.get("/api/v1/sl/parcels/panorama/resolve", headers=self.auth, params=identity)
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(denied.json()["error"]["code"], "scene_forbidden")
+
+
 if __name__ == "__main__":
     unittest.main()
