@@ -1,0 +1,176 @@
+"""API regression tests for Scene publishing and SL region handoff."""
+from __future__ import annotations
+
+import unittest
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from backend.app import security
+from backend.app.database import Base, get_db
+from backend.app.main import app
+
+
+class BackendLifecycleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        cls.Session = sessionmaker(bind=cls.engine, autoflush=False, autocommit=False)
+        Base.metadata.create_all(bind=cls.engine)
+
+        def override_get_db():
+            db = cls.Session()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        cls.previous_owner_key = security.OWNER_API_KEY
+        security.OWNER_API_KEY = "backend-test-owner-key"
+        cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls):
+        app.dependency_overrides.clear()
+        security.OWNER_API_KEY = cls.previous_owner_key
+        Base.metadata.drop_all(bind=cls.engine)
+        cls.engine.dispose()
+
+    def setUp(self):
+        Base.metadata.drop_all(bind=self.engine)
+        Base.metadata.create_all(bind=self.engine)
+
+    def owner_headers(self):
+        return {"X-API-Key": "backend-test-owner-key"}
+
+    def test_scene_cannot_be_published_before_first_revision(self):
+        created = self.client.post(
+            "/api/v1/scenes",
+            headers=self.owner_headers(),
+            json={"title": "Draft Scene"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        scene_id = created.json()["id"]
+
+        published = self.client.patch(
+            f"/api/v1/scenes/{scene_id}",
+            headers=self.owner_headers(),
+            json={"status": "published"},
+        )
+        self.assertEqual(published.status_code, 409, published.text)
+        self.assertEqual(published.json()["detail"], "Create a valid revision before publishing")
+
+    def test_region_binding_rejects_duplicate_enabled_mapping(self):
+        scene = self.client.post(
+            "/api/v1/scenes",
+            headers=self.owner_headers(),
+            json={"title": "Region Scene"},
+        )
+        gateway = self.client.post(
+            "/api/v1/gateways",
+            headers=self.owner_headers(),
+            json={"label": "Test gateway"},
+        )
+        self.assertEqual(scene.status_code, 201, scene.text)
+        self.assertEqual(gateway.status_code, 201, gateway.text)
+        payload = {
+            "gateway_id": gateway.json()["id"],
+            "scene_id": scene.json()["id"],
+            "region_name": "Test Region",
+            "region_corner": "<128, 128, 0>",
+            "enabled": True,
+        }
+        first = self.client.post("/api/v1/bindings", headers=self.owner_headers(), json=payload)
+        second = self.client.post("/api/v1/bindings", headers=self.owner_headers(), json=payload)
+        self.assertEqual(first.status_code, 201, first.text)
+        self.assertEqual(second.status_code, 409, second.text)
+
+    def test_region_presence_requires_exact_bound_region_and_ticket_is_single_use(self):
+        scene = self.client.post(
+            "/api/v1/scenes",
+            headers=self.owner_headers(),
+            json={"title": "Published Scene"},
+        )
+        self.assertEqual(scene.status_code, 201, scene.text)
+        scene_id = scene.json()["id"]
+
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "Published Scene"},
+            "content": {"models": []},
+        }
+        revision = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions",
+            headers=self.owner_headers(),
+            json={"manifest": manifest},
+        )
+        self.assertEqual(revision.status_code, 201, revision.text)
+        publish = self.client.patch(
+            f"/api/v1/scenes/{scene_id}",
+            headers=self.owner_headers(),
+            json={"status": "published"},
+        )
+        self.assertEqual(publish.status_code, 200, publish.text)
+
+        gateway = self.client.post(
+            "/api/v1/gateways",
+            headers=self.owner_headers(),
+            json={"label": "Region gateway"},
+        )
+        self.assertEqual(gateway.status_code, 201, gateway.text)
+        gateway_token = gateway.json()["token"]
+        binding = self.client.post(
+            "/api/v1/bindings",
+            headers=self.owner_headers(),
+            json={
+                "gateway_id": gateway.json()["id"],
+                "scene_id": scene_id,
+                "region_name": "Exact Region",
+                "region_corner": "<256, 512, 0>",
+                "enabled": True,
+            },
+        )
+        self.assertEqual(binding.status_code, 201, binding.text)
+
+        gateway_headers = {"X-InRealm-Gateway": gateway_token}
+        wrong_region = self.client.post(
+            "/api/v1/sl/region-presence",
+            headers=gateway_headers,
+            json={
+                "region_name": "Different Region",
+                "region_corner": "<256, 512, 0>",
+                "gateway_owner_id": "00000000-0000-0000-0000-000000000001",
+                "avatar_id": "00000000-0000-0000-0000-000000000002",
+            },
+        )
+        self.assertEqual(wrong_region.status_code, 404, wrong_region.text)
+
+        presence = self.client.post(
+            "/api/v1/sl/region-presence",
+            headers=gateway_headers,
+            json={
+                "region_name": "Exact Region",
+                "region_corner": "<256, 512, 0>",
+                "gateway_owner_id": "00000000-0000-0000-0000-000000000001",
+                "avatar_id": "00000000-0000-0000-0000-000000000002",
+            },
+        )
+        self.assertEqual(presence.status_code, 200, presence.text)
+        ticket = presence.json()["url"].rsplit("/", 1)[-1]
+
+        first_bootstrap = self.client.get(f"/api/v1/preview/{ticket}")
+        second_bootstrap = self.client.get(f"/api/v1/preview/{ticket}")
+        self.assertEqual(first_bootstrap.status_code, 200, first_bootstrap.text)
+        self.assertEqual(second_bootstrap.status_code, 404, second_bootstrap.text)
+
+
+if __name__ == "__main__":
+    unittest.main()
