@@ -10,7 +10,8 @@ document.querySelector("#mode").textContent = window.inrealmCompanion?.mode ?? "
 document.body.classList.toggle("overlay-mode", window.inrealmCompanion?.mode === "overlay");
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x101722);
+const overlayMode = window.inrealmCompanion?.mode === "overlay";
+scene.background = overlayMode ? null : new THREE.Color(0x101722);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x35445c, 2.2));
 const key = new THREE.DirectionalLight(0xffffff, 2.5);
 key.position.set(4, 6, 5);
