@@ -2,6 +2,12 @@
 
 A Vite + TypeScript + Three.js read-only viewer for Scene Pack v1 previews.
 
+## Quick renderer smoke test
+
+After starting the Vite app, open `http://localhost:5173/demo/cube` to load a self-contained blue glTF cube. Drag to orbit, right-drag to pan, and scroll to zoom. This route bypasses backend tickets and is only a rendering/asset-loader test.
+
+The matching portable Scene Pack fixture is in `examples/cube-test/` on the Scene Pack workstream.
+
 ## Run
 
     cd web
