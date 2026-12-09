@@ -26,7 +26,7 @@ function createWindow() {
       sandbox: true
     }
   });
-  mainWindow.loadFile(path.join(__dirname, "index.html"));
+  mainWindow.loadFile(path.join(__dirname, "dist-renderer", "index.html"));
   if (overlayMode) mainWindow.setIgnoreMouseEvents(false);
   mainWindow.on("closed", () => { mainWindow = null; });
 }
