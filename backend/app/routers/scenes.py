@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
-from ..config import MAX_ASSET_BYTES
+from ..config import MAX_ASSET_BYTES, STORAGE_DIR
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
 from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
@@ -195,7 +195,7 @@ async def upload_asset(
     total = 0
     try:
         # Spool in memory only up to 8 MiB; larger uploads roll over to a temp file.
-        with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as spool:
+        with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b", dir=STORAGE_DIR) as spool:
             while True:
                 chunk = await file.read(1024 * 1024)
                 if not chunk:
