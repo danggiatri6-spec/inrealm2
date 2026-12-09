@@ -250,8 +250,8 @@ def export_pack(manifest: dict[str, Any], asset_root: str | Path, output_path: s
 def import_pack(pack_path: str | Path, destination: str | Path) -> dict[str, Any]:
     """Safely validate and extract a pack without using ZipFile.extract()."""
     destination = Path(destination).resolve()
-    if destination.exists() and any(destination.iterdir()):
-        raise ScenePackError("destination must be empty; import never overwrites files")
+    if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+        raise ScenePackError("destination must be an empty directory; import never overwrites files")
     destination.mkdir(parents=True, exist_ok=True)
 
     try:
@@ -264,15 +264,20 @@ def import_pack(pack_path: str | Path, destination: str | Path) -> dict[str, Any
         if not infos or len(infos) > MAX_FILES:
             raise ScenePackError("archive file count is invalid or exceeds limit")
         names: set[str] = set()
+        directory_names: set[str] = set()
         total = 0
         for info in infos:
             name = info.filename
-            if name in names:
-                raise ScenePackError(f"duplicate archive entry: {name}")
-            names.add(name)
             if name.endswith("/"):
+                directory = _asset_path(name[:-1])
+                if directory in directory_names or directory in names:
+                    raise ScenePackError(f"duplicate archive entry: {name}")
+                directory_names.add(directory)
                 continue
+            if name in names or name in directory_names:
+                raise ScenePackError(f"duplicate archive entry: {name}")
             _asset_path(name)
+            names.add(name)
             mode = (info.external_attr >> 16) & 0xFFFF
             if stat.S_ISLNK(mode):
                 raise ScenePackError(f"symbolic links are not allowed: {name}")
@@ -301,12 +306,20 @@ def import_pack(pack_path: str | Path, destination: str | Path) -> dict[str, Any
         unexpected = names - allowed_names
         if unexpected:
             raise ScenePackError(f"archive contains unreferenced files: {', '.join(sorted(unexpected))}")
+        for directory in directory_names:
+            if not any(name.startswith(directory + "/") for name in allowed_names if name != MANIFEST_NAME):
+                raise ScenePackError(f"archive contains an unused directory: {directory}")
+        payloads: dict[str, bytes] = {}
         for name in sorted(refs):
             data = archive.read(name)
             _validate_asset_bytes(name, data)
             target = (destination / Path(*PurePosixPath(name).parts)).resolve()
             if destination not in target.parents:
                 raise ScenePackError(f"archive path escapes destination: {name}")
+            payloads[name] = data
+        # Validate the complete archive before writing any files to disk.
+        for name, data in payloads.items():
+            target = destination / Path(*PurePosixPath(name).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
         (destination / MANIFEST_NAME).write_bytes(_manifest_bytes(manifest))
