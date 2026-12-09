@@ -1,54 +1,68 @@
 # InRealm2
 
-InRealm2 is initially a lightweight Scene creation, packaging, preview, and management platform. A Scene is a viewable 3D composition, not an enterable virtual space.
+InRealm2 is a single product repository for the Scene authoring/management platform, backend services, web presentation, Second Life integration, and native Viewer presentation.
 
-## Initial product scope
+A Scene is currently a **presentation-only environment**. The initial SL experience is a 360-degree panorama associated with a real SL parcel; it is not an enterable InRealm world.
 
-- Create and edit a Scene.
-- Save and export a Scene as a portable Scene Pack.
-- Preview a Scene in a web viewer (orbit, pan, zoom).
-- Manage, share, claim, and authorize Scene Packs.
-- Connect Second Life regions to InRealm2 through an in-world LSL gateway.
+## Monorepo layout
 
-## Shared implementation contract
+- `backend/` — API, persistence, identity/session integration seams, SL bindings, Scene delivery.
+- `web/` — browser-based Scene preview and, in the next workstream, owner/creator management UI.
+- `packages/scene_pack/` — canonical Scene Pack validation and import/export.
+- `schemas/` and `examples/` — versioned data contracts and fixtures.
+- `integrations/secondlife/lsl/` — region-side presence gateway. It reports presence only.
+- `integrations/secondlife/viewer/` — native Viewer presentation lifecycle and render integration.
+- `docs/` — API, security, architecture and integration contracts.
+- `tests/` — backend, Scene Pack, web, Viewer and cross-service tests.
 
-The cross-workstream Scene Pack, API, coordinate, preview-ticket, and security contract is defined in [Shared Data Contract v1](docs/contracts/shared-data-contract-v1.md). All implementation branches must follow this contract or propose a versioned change before diverging.
+All frontend and backend product work is developed, reviewed, tested and released from this repository. The separate `inrealm` repository is a reference for established backend patterns only; it is not a runtime dependency or a place for new InRealm2 feature commits. `sl-hybrid-viewer` is a source reference for narrowly ported native rendering code, not the product source of truth.
 
-## Explicit non-goals for the initial release
+## Hard Second Life Avatar authority invariant
 
-- No avatar entry into an InRealm Scene.
-- No avatar locomotion, collision, or physics simulation.
-- No multiplayer Scene simulation or real-time avatar synchronization.
-- No modification or fork requirement for the Second Life Viewer.
-- No requirement to transfer Second Life inventory or assets to InRealm.
+Every Avatar behavior remains on real Second Life land and under the normal SL Simulator and SL Viewer:
 
-## Second Life integration
+- transform, movement, rotation, flying, sitting, animation and appearance;
+- skin, clothing, hair, body, attachments, HUD, inventory and interactions;
+- collision/physics, region/parcel identity and simulator updates.
 
-The initial SL integration is a region-side LSL connector. It detects avatars present in a configured region, requests the corresponding Scene landing URL from the InRealm2 backend, and asks the SL Viewer to open that URL with `llLoadURL`.
+InRealm2 MUST NOT create an InRealm Avatar, Avatar transform, locomotion or physics controller; copy/transfer SL cache or appearance assets; or intercept, suppress, synthesize or rewrite SL input/movement packets or simulator updates.
 
-**Viewer limitation:** LSL cannot silently force a viewer to open an external browser or web page. `llLoadURL` presents a viewer confirmation prompt; each visitor decides whether to open it. The connector must not claim that opening is automatic or guaranteed.
+The Viewer integration may change only local environment presentation and the associated local visibility/picking policy. It must fail closed to normal SL rendering on errors, teleport, region/parcel changes, exit or disconnect.
 
-## Architecture boundary
+## Initial SL presentation behavior
 
-- **SL LSL Gateway:** region presence detection and outbound HTTPS requests only.
-- **InRealm2 API:** validates the gateway, maps region identifiers to published Scenes, and issues short-lived visitor links.
-- **Web Scene Viewer:** displays the selected Scene as a non-enterable 3D preview.
-- **Scene Pack:** portable scene manifest and assets, independent of SL Viewer internals.
+- A parcel binding selects a 360-degree panorama presentation.
+- The panorama follows the normal SL Viewer camera orientation and field of view; it has no translation parallax.
+- The panorama is visual-only. Avatar movement, collision, object interaction and all world state remain ordinary SL.
+- Neighboring SL geometry may be hidden locally while presentation is active, but this never changes simulator-side objects or physics.
+- The LSL gateway is a presence/lifecycle signal only. The authenticated Viewer independently resolves the current region and parcel binding; gateway presence is never authorization.
 
-## Security baseline
+## Development and validation
 
-- Never request or store a user's SL password.
-- Treat an SL UUID as an external identity identifier, not proof of account ownership by itself.
-- Authenticate gateways with a revocable per-gateway credential; do not embed a shared platform secret in public LSL source.
-- Issue short-lived, scoped visitor URLs. Do not expose private Scene storage credentials to LSL.
-- Rate-limit requests and avoid repeatedly prompting the same visitor.
-- Respect parcel/region script permissions and visitor choice.
+Run backend tests:
 
-## Current implementation status
+```bash
+python -m pip install -r backend/requirements.txt
+python -m pytest tests/backend tests/scene_pack
+```
 
-- Product boundary, SL integration contract, and shared Scene Pack/API v1 contract are documented.
-- Scene Pack v1 manifest schema, safe ZIP import/export, Save As identity handling, unit tests, and CI validation are merged.
-- LSL region gateway prototype exists; hardened request lifecycle and retry/prompt handling are under review.
-- Backend Scene API, gateway credential/binding management, and preview-ticket service are in review.
-- Three.js web Scene Viewer scaffold is in review; end-to-end asset delivery is not yet connected.
-- Full cross-service security/integration audit remains outstanding.
+Run the web viewer:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Build the web viewer with `npm run build`. Viewer lifecycle tests are standalone C++14 tests; a Windows SL Viewer build and an in-viewer Second Life regression test are separate required gates.
+
+## Current limitations
+
+- The FastAPI + SQLite backend is a development prototype, not horizontally scalable production storage.
+- Owner auth currently uses a development token map. Production identity/session integration is pending.
+- Scene preview bootstrap does not yet constitute secure immutable asset delivery.
+- Parcel UUID-based panorama binding and the complete authenticated Viewer descriptor/grant flow are the next backend implementation milestone.
+- Native Viewer lifecycle scaffolding exists, but panorama rendering is not yet wired into the SL render graph.
+- The web application currently provides a read-only preview and cube smoke test; creator/owner management screens are pending.
+
+See [Unified architecture](docs/architecture/unified-inrealm2-platform-v1.md), [Shared Data Contract v1](docs/contracts/shared-data-contract-v1.md), and [Backend API v1](docs/backend-api-v1.md).
