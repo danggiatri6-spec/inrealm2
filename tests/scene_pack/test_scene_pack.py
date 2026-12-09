@@ -32,7 +32,10 @@ def sample_manifest():
 
 
 def minimal_glb():
-    return b"glTF" + struct.pack("<II", 2, 12)
+    chunk = json.dumps({"asset": {"version": "2.0"}}).encode("utf-8")
+    chunk += b" " * ((4 - len(chunk) % 4) % 4)
+    total = 12 + 8 + len(chunk)
+    return b"glTF" + struct.pack("<II", 2, total) + struct.pack("<II", len(chunk), 0x4E4F534A) + chunk
 
 
 class ScenePackTests(unittest.TestCase):
@@ -88,6 +91,32 @@ class ScenePackTests(unittest.TestCase):
             with self.assertRaises(ScenePackError):
                 import_pack(archive, root / "out")
             self.assertFalse((root / "escape.txt").exists())
+
+
+    def test_import_accepts_explicit_directory_entries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "directories.inrealm"
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("manifest.json", json.dumps(sample_manifest()))
+                zf.writestr("assets/", "")
+                zf.writestr("assets/models/", "")
+                zf.writestr("assets/models/chair.glb", minimal_glb())
+            destination = root / "out"
+            import_pack(archive, destination)
+            self.assertTrue((destination / "assets/models/chair.glb").is_file())
+
+    def test_export_rejects_external_gltf_uris(self):
+        manifest = sample_manifest()
+        manifest["content"]["models"][0]["asset"] = "assets/models/chair.gltf"
+        gltf = {"asset": {"version": "2.0"}, "buffers": [{"uri": "https://example.com/data.bin"}]}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            asset = root / "assets/models/chair.gltf"
+            asset.parent.mkdir(parents=True)
+            asset.write_text(json.dumps(gltf))
+            with self.assertRaises(ScenePackError):
+                export_pack(manifest, root, root / "bad.inrealm")
 
     def test_import_never_overwrites_destination(self):
         with tempfile.TemporaryDirectory() as temp:
