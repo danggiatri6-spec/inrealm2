@@ -49,7 +49,7 @@ def region_presence(
     if scene.current_revision < 1:
         raise HTTPException(status_code=404, detail="Bound Scene has no revision")
 
-    # Visibility: public/unlisted ok for visitor handoff; private still allowed when bound by owner gateway
+    # This legacy endpoint is a visitor-notification handoff only; private Scenes are blocked above.
     rev = (
         db.query(SceneRevision)
         .filter(
