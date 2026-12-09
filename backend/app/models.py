@@ -116,6 +116,29 @@ class RegionBinding(Base):
     scene: Mapped[Scene] = relationship(back_populates="bindings")
 
 
+class ParcelBinding(Base):
+    """Exact SL parcel identity mapped to a published InRealm Scene."""
+
+    __tablename__ = "parcel_bindings"
+    __table_args__ = (
+        UniqueConstraint(
+            "grid_id", "region_id", "region_handle", "parcel_id", "parcel_local_id",
+            name="uq_sl_parcel_identity",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    grid_id: Mapped[str] = mapped_column(String(128))
+    region_id: Mapped[str] = mapped_column(String(64))
+    region_handle: Mapped[str] = mapped_column(String(32))
+    parcel_id: Mapped[str] = mapped_column(String(64))
+    parcel_local_id: Mapped[int] = mapped_column(Integer)
+    scene_id: Mapped[str] = mapped_column(ForeignKey("scenes.id"), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PreviewTicket(Base):
     __tablename__ = "preview_tickets"
 
