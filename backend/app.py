@@ -445,6 +445,15 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                        (copied_id, owner_id, body.title or source["title"], source["description"], source["visibility"], now, now))
             db.execute("INSERT INTO scene_revisions(id,scene_id,revision_number,manifest_json,created_at) VALUES(?,?,?,?,?)",
                        (new_id("rev"), copied_id, 1, json.dumps(manifest, ensure_ascii=False), now))
+            source_assets = db.execute("SELECT * FROM scene_revision_assets WHERE scene_id=? AND revision_number=?",
+                                       (scene_id, source["revision"])).fetchall()
+            for asset in source_assets:
+                db.execute("""INSERT INTO scene_assets(scene_id,asset_path,sha256,size_bytes,media_type,created_at)
+                    VALUES(?,?,?,?,?,?)""",
+                    (copied_id, asset["asset_path"], asset["sha256"], asset["size_bytes"], asset["media_type"], now))
+                db.execute("""INSERT INTO scene_revision_assets(scene_id,revision_number,asset_path,sha256,size_bytes,media_type)
+                    VALUES(?,?,?,?,?,?)""",
+                    (copied_id, 1, asset["asset_path"], asset["sha256"], asset["size_bytes"], asset["media_type"]))
         return {"id": copied_id, "sourceSceneId": scene_id, "revision": 1, "status": "draft", "createdAt": now}
 
     @app.post("/api/v1/sl/gateways", status_code=201)
@@ -564,10 +573,58 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                                   (row["scene_id"], row["current_revision"])).fetchone()
             if revision is None:
                 raise HTTPException(404, detail={"code": "scene_revision_not_found", "message": "Published Scene revision is unavailable"})
+            manifest = json.loads(revision["manifest_json"])
+            environment = manifest.get("content", {}).get("environment")
+            asset_delivery = {"status": "not_configured", "message": "This Scene revision has no panorama environment"}
+            if isinstance(environment, dict) and isinstance(environment.get("image"), str):
+                asset = db.execute("""SELECT * FROM scene_revision_assets
+                    WHERE scene_id=? AND revision_number=? AND asset_path=?""",
+                    (row["scene_id"], row["current_revision"], environment["image"])).fetchone()
+                if asset is None:
+                    raise HTTPException(409, detail={"code": "panorama_asset_missing", "message": "The published panorama asset is not pinned to this revision"})
+                raw_grant = secrets.token_urlsafe(32)
+                expires = utcnow() + timedelta(minutes=5)
+                db.execute("""INSERT INTO panorama_delivery_grants
+                    (token_hash,user_id,scene_id,revision_number,asset_path,sha256,expires_at,created_at)
+                    VALUES(?,?,?,?,?,?,?,?)""",
+                    (digest(raw_grant), owner_id, row["scene_id"], row["current_revision"],
+                     asset["asset_path"], asset["sha256"], iso(expires), iso(utcnow())))
+                asset_delivery = {"status": "ready", "assetPath": asset["asset_path"],
+                    "sha256": asset["sha256"], "sizeBytes": asset["size_bytes"],
+                    "mediaType": asset["media_type"], "grant": raw_grant,
+                    "expiresAt": iso(expires), "endpoint": "/api/v1/delivery/assets/" + raw_grant}
         return {"presentationMode": "panorama", "bindingId": row["id"], "bindingRevision": row["revision"],
                 "sceneId": row["scene_id"], "sceneRevision": row["current_revision"],
-                "title": row["title"], "manifest": json.loads(revision["manifest_json"]),
-                "assetDelivery": {"status": "not_configured", "message": "Asset grants and immutable origin delivery are not yet implemented"}}
+                "title": row["title"], "manifest": manifest, "assetDelivery": asset_delivery}
+
+    @app.get("/api/v1/delivery/assets/{grant}")
+    def deliver_granted_asset(grant: str, response: Response):
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        with db_session() as db:
+            row = db.execute("""SELECT g.*,a.size_bytes,a.media_type
+                FROM panorama_delivery_grants g
+                JOIN scene_revision_assets a ON a.scene_id=g.scene_id
+                    AND a.revision_number=g.revision_number AND a.asset_path=g.asset_path
+                    AND a.sha256=g.sha256
+                WHERE g.token_hash=?""", (digest(grant),)).fetchone()
+            if row is None:
+                raise HTTPException(404, detail={"code": "grant_not_found", "message": "Asset grant is invalid"})
+            expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
+            if utcnow() >= expires:
+                db.execute("DELETE FROM panorama_delivery_grants WHERE token_hash=?", (digest(grant),))
+                raise HTTPException(404, detail={"code": "grant_expired", "message": "Asset grant has expired"})
+        stored = asset_root / row["sha256"][:2] / row["sha256"]
+        if not stored.is_file():
+            raise HTTPException(404, detail={"code": "asset_unavailable", "message": "Granted asset is unavailable"})
+        actual = hashlib.sha256(stored.read_bytes()).hexdigest()
+        if actual != row["sha256"]:
+            raise HTTPException(409, detail={"code": "asset_digest_mismatch", "message": "Stored asset failed digest verification"})
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return FileResponse(str(stored), media_type=row["media_type"], headers={
+            "Cache-Control": "private, no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        })
 
     @app.post("/api/v1/sl/region-presence")
     def region_presence(body: PresenceRequest, gateway: sqlite3.Row = Depends(get_gateway)):
