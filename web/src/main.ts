@@ -202,7 +202,186 @@ function renderScene(data: PreviewBootstrap): void {
   animate();
 }
 
+let ownerToken = "";
+let selectedBindingScene = "";
+
+function setManagerStatus(message: string, isError = false): void {
+  const node = byId("manager-status");
+  node.textContent = message;
+  node.classList.toggle("error", isError);
+}
+
+async function ownerApi(path: string, init: RequestInit = {}): Promise<any> {
+  if (!ownerToken) throw new Error("Connect with your owner token first.");
+  const headers = new Headers(init.headers || {});
+  headers.set("Authorization", `Bearer ${ownerToken}`);
+  if (init.body && typeof init.body === "string") headers.set("Content-Type", "application/json");
+  const response = await fetch(`${apiBaseUrl()}${path}`, {
+    ...init, headers, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+  });
+  if (!response.ok) {
+    let message = `Request failed (${response.status}).`;
+    try {
+      const payload = await response.json();
+      message = payload?.error?.message || message;
+    } catch { /* retain generic response */ }
+    throw new Error(message);
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+function addSceneAction(container: HTMLElement, label: string, action: () => Promise<void>, secondary = false): void {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  if (secondary) button.className = "secondary";
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try { await action(); }
+    catch (error) { setManagerStatus(error instanceof Error ? error.message : "Action failed.", true); }
+    finally { button.disabled = false; }
+  });
+  container.append(button);
+}
+
+async function loadOwnerScenes(): Promise<void> {
+  const payload = await ownerApi("/api/v1/scenes");
+  const list = byId("scene-list");
+  list.replaceChildren();
+  const items = Array.isArray(payload.items) ? payload.items : [];
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "muted";
+    empty.textContent = "No Scenes yet. Create one above.";
+    list.append(empty);
+    return;
+  }
+  for (const scene of items) {
+    const card = document.createElement("article");
+    card.className = "scene-card";
+    const title = document.createElement("div");
+    title.className = "scene-card-title";
+    title.textContent = scene.title || scene.id;
+    const meta = document.createElement("div");
+    meta.className = "scene-meta";
+    meta.textContent = `${scene.status} · revision ${scene.revision} · ${scene.visibility} · ${scene.id}`;
+    const actions = document.createElement("div");
+    actions.className = "scene-actions";
+    addSceneAction(actions, "Upload panorama & publish", async () => {
+      const picker = document.createElement("input");
+      picker.type = "file";
+      picker.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+      picker.addEventListener("change", async () => {
+        const file = picker.files?.[0];
+        if (!file) return;
+        const ext = file.name.split(".").pop()?.toLowerCase() || "";
+        if (!["jpg", "jpeg", "png", "webp"].includes(ext)) {
+          setManagerStatus("Choose a JPG, PNG or WebP panorama.", true);
+          return;
+        }
+        const assetPath = `assets/environment/panorama.${ext}`;
+        setManagerStatus(`Uploading ${file.name}…`);
+        await ownerApi(`/api/v1/scenes/${encodeURIComponent(scene.id)}/assets/${assetPath}`, {
+          method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream" }, body: file,
+        });
+        const manifest: SceneManifest = {
+          format: "inrealm-scene-pack", formatVersion: 1,
+          scene: { id: scene.id, title: scene.title, description: scene.description || "" },
+          content: { environment: { type: "equirectangular", image: assetPath, rotationDegrees: 0, exposure: 1 } },
+        };
+        await ownerApi(`/api/v1/scenes/${encodeURIComponent(scene.id)}/revisions`, {
+          method: "POST", body: JSON.stringify({ manifest }),
+        });
+        await ownerApi(`/api/v1/scenes/${encodeURIComponent(scene.id)}`, {
+          method: "PATCH", body: JSON.stringify({ status: "published" }),
+        });
+        setManagerStatus("Panorama uploaded and Scene revision published.");
+        await loadOwnerScenes();
+      });
+      picker.click();
+    });
+    addSceneAction(actions, "Save As", async () => {
+      const copied = await ownerApi(`/api/v1/scenes/${encodeURIComponent(scene.id)}/duplicate`, {
+        method: "POST", body: JSON.stringify({ title: `${scene.title} Copy` }),
+      });
+      setManagerStatus(`Created draft copy ${copied.id}.`);
+      await loadOwnerScenes();
+    }, true);
+    addSceneAction(actions, "Bind parcel", async () => {
+      selectedBindingScene = scene.id;
+      byId("binding-scene-label").textContent = `Binding Scene: ${scene.title} (${scene.id})`;
+      byId("parcel-binding-card").classList.remove("hidden");
+      byId("parcel-binding-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    }, true);
+    card.append(title, meta, actions);
+    list.append(card);
+  }
+}
+
+async function startManager(): Promise<void> {
+  byId("viewport").classList.add("hidden");
+  byId("manager").classList.remove("hidden");
+  byId("scene-title").textContent = "Owner Workspace";
+  byId("create-scene-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const created = await ownerApi("/api/v1/scenes", {
+        method: "POST",
+        body: JSON.stringify({
+          title: (byId("new-scene-title") as HTMLInputElement).value.trim(),
+          description: (byId("new-scene-description") as HTMLTextAreaElement).value.trim(),
+          visibility: (byId("new-scene-visibility") as HTMLSelectElement).value,
+        }),
+      });
+      setManagerStatus(`Created Scene ${created.id}. Upload a panorama to publish its first revision.`);
+      (byId("create-scene-form") as HTMLFormElement).reset();
+      await loadOwnerScenes();
+    } catch (error) { setManagerStatus(error instanceof Error ? error.message : "Scene creation failed.", true); }
+  });
+  byId("connect-owner").addEventListener("click", async () => {
+    ownerToken = (byId("owner-token") as HTMLInputElement).value.trim();
+    if (!ownerToken) { setManagerStatus("Enter an owner bearer token.", true); return; }
+    try {
+      await loadOwnerScenes();
+      setManagerStatus("Connected. Token is held in memory only.");
+    } catch (error) {
+      ownerToken = "";
+      setManagerStatus(error instanceof Error ? error.message : "Authentication failed.", true);
+    }
+  });
+  byId("refresh-scenes").addEventListener("click", async () => {
+    try { await loadOwnerScenes(); setManagerStatus("Scene list refreshed."); }
+    catch (error) { setManagerStatus(error instanceof Error ? error.message : "Refresh failed.", true); }
+  });
+  byId("parcel-binding-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const payload = {
+        scene_id: selectedBindingScene,
+        grid_id: (byId("binding-grid") as HTMLInputElement).value.trim(),
+        region_id: (byId("binding-region-id") as HTMLInputElement).value.trim(),
+        region_handle: Number((byId("binding-region-handle") as HTMLInputElement).value),
+        parcel_id: (byId("binding-parcel-id") as HTMLInputElement).value.trim(),
+        active: true,
+      };
+      await ownerApi("/api/v1/sl/parcels/panorama-binding", {
+        method: "PUT", body: JSON.stringify(payload),
+      });
+      setManagerStatus("SL parcel panorama binding saved.");
+      (byId("parcel-binding-form") as HTMLFormElement).reset();
+      (byId("binding-grid") as HTMLInputElement).value = "agni";
+      byId("parcel-binding-card").classList.add("hidden");
+    } catch (error) { setManagerStatus(error instanceof Error ? error.message : "Parcel binding failed.", true); }
+  });
+  byId("cancel-binding").addEventListener("click", () => byId("parcel-binding-card").classList.add("hidden"));
+}
+
 async function start(): Promise<void> {
+  if (window.location.pathname === "/manage" || window.location.pathname === "/manage/") {
+    await startManager();
+    return;
+  }
   if (window.location.pathname === "/demo/cube" || window.location.pathname === "/demo/cube/") {
     const demo: PreviewBootstrap = {
       mode: "read-only-preview",
