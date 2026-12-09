@@ -11,13 +11,13 @@ bool isSecureAssetUri(const std::string& uri)
 {
     static const std::string scheme = "https://";
     if (uri.compare(0, scheme.size(), scheme) != 0 ||
-        uri.find_first_of(" \\t\\r\\n") != std::string::npos)
+        uri.find_first_of(" \t\r\n") != std::string::npos)
     {
         return false;
     }
 
     const std::size_t authority_start = scheme.size();
-    const std::size_t authority_end = uri.find_first_of("/?#", authority_start);
+        uri.find_first_of(" \t\r\n") != std::string::npos)
     const std::string authority = uri.substr(
         authority_start,
         authority_end == std::string::npos
@@ -26,7 +26,7 @@ bool isSecureAssetUri(const std::string& uri)
 
     return !authority.empty() &&
            authority.find('@') == std::string::npos &&
-           authority.find('\\\\') == std::string::npos;
+           authority.find('\\') == std::string::npos;
 }
 } // namespace
 
