@@ -110,6 +110,8 @@ def validate_manifest(manifest: Any, expected_scene_id: str | None = None) -> No
 
 def create_app(database_path: str | Path | None = None) -> FastAPI:
     db_path = str(database_path or os.getenv("INREALM_DATABASE", "inrealm.sqlite3"))
+    asset_root = Path(os.getenv("INREALM_ASSET_ROOT", db_path + ".assets")).resolve()
+    asset_root.mkdir(parents=True, exist_ok=True)
 
     def connect() -> sqlite3.Connection:
         connection = sqlite3.connect(db_path, timeout=10)
@@ -355,11 +357,58 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             updated = owned_scene(db, scene_id, owner_id)
         return dict(updated)
 
+    @app.put("/api/v1/scenes/{scene_id}/assets/{asset_path:path}")
+    async def upload_scene_asset(scene_id: str, asset_path: str, request: Request,
+                                 owner_id: str = Depends(get_user)):
+        if (not asset_path or asset_path.startswith("/") or "\\" in asset_path or
+                "\x00" in asset_path or ":" in asset_path or
+                any(part in ("", ".", "..") for part in asset_path.split("/")) or
+                any(not (ch.isascii() and (ch.isalnum() or ch in "._/-")) for ch in asset_path)):
+            raise HTTPException(400, detail={"code": "invalid_asset_path", "message": "Asset path must be normalized and relative"})
+        suffix = Path(asset_path).suffix.lower()
+        if asset_path.startswith("assets/environment/") and suffix in (".jpg", ".jpeg", ".png", ".webp"):
+            media_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[suffix]
+        elif asset_path.startswith("assets/models/") and suffix in (".gltf", ".glb"):
+            media_type = "model/gltf-binary" if suffix == ".glb" else "model/gltf+json"
+        elif asset_path.startswith("thumbnails/") and suffix in (".jpg", ".jpeg", ".png", ".webp"):
+            media_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[suffix]
+        else:
+            raise HTTPException(415, detail={"code": "unsupported_asset_type", "message": "Asset path or file type is not supported"})
+        declared_length = request.headers.get("content-length")
+        if declared_length and declared_length.isdigit() and int(declared_length) > 64 * 1024 * 1024:
+            raise HTTPException(413, detail={"code": "asset_too_large", "message": "Asset exceeds the 64 MiB limit"})
+        data = await request.body()
+        if not data or len(data) > 64 * 1024 * 1024:
+            raise HTTPException(413, detail={"code": "asset_size_invalid", "message": "Asset must be between 1 byte and 64 MiB"})
+        with db_session() as db:
+            owned_scene(db, scene_id, owner_id)
+            asset_sha = hashlib.sha256(data).hexdigest()
+            stored = asset_root / asset_sha[:2] / asset_sha
+            stored.parent.mkdir(parents=True, exist_ok=True)
+            if not stored.exists():
+                stored.write_bytes(data)
+            now = iso(utcnow())
+            db.execute("""INSERT INTO scene_assets(scene_id,asset_path,sha256,size_bytes,media_type,created_at)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(scene_id,asset_path) DO UPDATE SET
+                sha256=excluded.sha256,size_bytes=excluded.size_bytes,media_type=excluded.media_type,created_at=excluded.created_at""",
+                (scene_id, asset_path, asset_sha, len(data), media_type, now))
+        return {"sceneId": scene_id, "assetPath": asset_path, "sha256": asset_sha,
+                "sizeBytes": len(data), "mediaType": media_type, "immutable": True}
+
     @app.post("/api/v1/scenes/{scene_id}/revisions", status_code=201)
     def save_revision(scene_id: str, body: RevisionCreate, owner_id: str = Depends(get_user)):
         with db_session() as db:
             scene = owned_scene(db, scene_id, owner_id)
             validate_manifest(body.manifest, scene_id)
+            try:
+                referenced_assets = validate_scene_pack_manifest(body.manifest)
+            except ScenePackError as exc:
+                raise HTTPException(422, detail={"code": "invalid_manifest", "message": str(exc)})
+            asset_rows = db.execute("SELECT * FROM scene_assets WHERE scene_id=?", (scene_id,)).fetchall()
+            asset_by_path = {row["asset_path"]: row for row in asset_rows}
+            missing_assets = sorted(referenced_assets - set(asset_by_path))
+            if missing_assets:
+                raise HTTPException(422, detail={"code": "assets_missing", "message": "Upload every referenced Scene Pack asset before saving this revision"})
             revision = scene["revision"] + 1
             revision_id = new_id("rev")
             now = iso(utcnow())
@@ -369,6 +418,11 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Manifest contains unsupported or non-finite values"})
             db.execute("INSERT INTO scene_revisions(id,scene_id,revision_number,manifest_json,created_at) VALUES(?,?,?,?,?)",
                        (revision_id, scene_id, revision, encoded, now))
+            for asset_path in sorted(referenced_assets):
+                asset = asset_by_path[asset_path]
+                db.execute("""INSERT INTO scene_revision_assets(scene_id,revision_number,asset_path,sha256,size_bytes,media_type)
+                    VALUES(?,?,?,?,?,?)""",
+                    (scene_id, revision, asset_path, asset["sha256"], asset["size_bytes"], asset["media_type"]))
             db.execute("UPDATE scenes SET revision=?,updated_at=? WHERE id=?", (revision, now, scene_id))
         return {"id": revision_id, "sceneId": scene_id, "revision": revision, "createdAt": now}
 
