@@ -1,40 +1,34 @@
 diff --git a/indra/newview/lldrawpoolwlsky.h b/indra/newview/lldrawpoolwlsky.h
-index 0000000..0000000 100644
 --- a/indra/newview/lldrawpoolwlsky.h
 +++ b/indra/newview/lldrawpoolwlsky.h
-@@
- private:
+@@ -66,6 +66,7 @@ private:
      void renderDome(const LLVector3& camPosLocal, F32 camHeightLocal, LLGLSLShader * shader) const;
 +    bool renderInRealmPanorama(const LLVector3& camPosLocal, F32 camHeightLocal) const;
  
      void renderSkyHazeDeferred(const LLVector3& camPosLocal, F32 camHeightLocal) const;
 diff --git a/indra/newview/lldrawpoolwlsky.cpp b/indra/newview/lldrawpoolwlsky.cpp
-index 0000000..0000000 100644
 --- a/indra/newview/lldrawpoolwlsky.cpp
 +++ b/indra/newview/lldrawpoolwlsky.cpp
-@@
+@@ -43,6 +43,9 @@
+ #include "llvowlsky.h"
+ #include "llsettingsvo.h"
  #include "llviewercontrol.h"
 +#include "llviewertexturelist.h"
 +#include "inrealm_viewer_bridge.h"
-+
 +#include <string>
-@@
+ 
+ extern bool gCubeSnapshot;
+ 
+@@ -55,6 +58,8 @@ static LLGLSLShader* moon_shader  = NULL;
+ 
  static float sStarTime;
 +static LLPointer<LLViewerFetchedTexture> sInRealmPanorama;
 +static std::string sInRealmPanoramaPath;
-@@
- void LLDrawPoolWLSky::renderDeferred(S32 pass)
-@@
-     if (gPipeline.canUseWindLightShaders())
-     {
-+        // Replace only the sky pass. Returning here also prevents SL sun, moon,
-+        // stars and clouds from being drawn over the panorama.
-+        if (renderInRealmPanorama(origin, camHeightLocal))
-+        {
-+            return;
-+        }
-         renderSkyHazeDeferred(origin, camHeightLocal);
-@@
+ 
+ LLDrawPoolWLSky::LLDrawPoolWLSky(void) :
+     LLDrawPool(POOL_WL_SKY)
+@@ -139,6 +144,83 @@ static bool use_hdri_sky()
+ 
  }
  
 +bool LLDrawPoolWLSky::renderInRealmPanorama(
@@ -46,8 +40,8 @@ index 0000000..0000000 100644
 +        return false;
 +    }
 +
-+    // This render path consumes only a locally cached, digest-verified image.
-+    // Network authorization/download happens before activation, outside render.
++    // Network authorization/download and SHA-256 verification happen before
++    // activation. The render thread consumes only the verified local cache file.
 +    const auto& descriptor = presentation.descriptor();
 +    const std::string& local_path = descriptor.panorama_local_cache_path;
 +    if (local_path.empty())
@@ -63,6 +57,7 @@ index 0000000..0000000 100644
 +            sInRealmPanoramaPath, FTT_LOCAL_FILE, true, LLGLTexture::BOOST_SUPER_HIGH);
 +    }
 +
++    // Never override reflection probes, cube captures or non-world cameras.
 +    if (gCubeSnapshot || LLPipeline::sReflectionRender ||
 +        LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
 +    {
@@ -116,5 +111,16 @@ index 0000000..0000000 100644
 +    return true;
 +}
 +
- 
  void LLDrawPoolWLSky::renderSkyHazeDeferred(const LLVector3& camPosLocal, F32 camHeightLocal) const
+@@ -486,6 +568,11 @@ void LLDrawPoolWLSky::renderDeferred(S32 pass)
+ 
+     if (gPipeline.canUseWindLightShaders())
+     {
++        // Replace the complete sky presentation, not just the haze layer.
++        // This also prevents SL sun/moon/stars/clouds being drawn over it.
++        if (renderInRealmPanorama(origin, camHeightLocal))
++        {
++            return;
++        }
+         renderSkyHazeDeferred(origin, camHeightLocal);
+         renderHeavenlyBodies();
