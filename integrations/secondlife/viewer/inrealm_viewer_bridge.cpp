@@ -6,7 +6,6 @@
 #include "llspatialpartition.h"
 #include "lldrawable.h"
 #include "lldrawpool.h"
-#include "lldrawinfo.h"
 
 namespace inrealm
 {
