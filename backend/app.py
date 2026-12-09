@@ -14,6 +14,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 
@@ -175,6 +176,14 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
         if "region_corner" not in ticket_columns:
             db.execute("ALTER TABLE preview_tickets ADD COLUMN region_corner TEXT")
     app = FastAPI(title="InRealm2 API", version="1.0.0")
+    origins = [origin.strip() for origin in os.getenv("INREALM_CORS_ORIGINS", "http://localhost:5173").split(",") if origin.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-InRealm-Gateway"],
+        allow_credentials=False,
+    )
     app.state.db_path = db_path
 
     from fastapi.exceptions import RequestValidationError
