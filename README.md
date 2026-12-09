@@ -61,7 +61,7 @@ Build the web viewer with `npm run build`. Viewer lifecycle tests are standalone
 - The FastAPI + SQLite backend is a development prototype, not horizontally scalable production storage.
 - Owner auth currently uses a development token map. Production identity/session integration is pending.
 - Scene preview bootstrap does not yet constitute secure immutable asset delivery.
-- Parcel UUID-based panorama binding and the complete authenticated Viewer descriptor/grant flow are the next backend implementation milestone.
+- Exact parcel UUID-based panorama binding and authenticated metadata resolution are implemented in the prototype; immutable asset grants, trusted-origin delivery and entitlement-aware descriptor issuance remain outstanding.
 - Native Viewer lifecycle scaffolding exists, but panorama rendering is not yet wired into the SL render graph.
 - The web application currently provides a read-only preview and cube smoke test; creator/owner management screens are pending.
 
