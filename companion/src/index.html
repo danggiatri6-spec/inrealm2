@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self';">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>InRealm Companion</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header>
+    <div><strong>INREALM</strong><span> EXTERNAL RENDERER · P0</span></div>
+    <div id="status">Starting renderer…</div>
+  </header>
+  <main>
+    <section id="viewport" aria-label="3D scene viewport"></section>
+    <aside>
+      <h1>Scene Preview</h1>
+      <p>A real-time 3D glTF scene rendered in a separate Windows companion process.</p>
+      <div class="metric"><span>Scene</span><b>Blue Test Cube</b></div>
+      <div class="metric"><span>Renderer</span><b id="renderer">Initializing</b></div>
+      <div class="metric"><span>Display mode</span><b id="mode">Window</b></div>
+      <div class="metric"><span>FPS</span><b id="fps">—</b></div>
+      <p class="hint">Drag to orbit · Right-drag to pan · Wheel to zoom</p>
+      <p class="warning">P0 only: this is an independent 3D window. Viewer camera sync, depth integration and neighbor-object masking are not implemented.</p>
+    </aside>
+  </main>
+  <script type="module" src="./renderer.js"></script>
+</body>
+</html>
