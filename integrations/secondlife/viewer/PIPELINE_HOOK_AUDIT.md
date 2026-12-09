@@ -21,31 +21,84 @@ not a claim that the InRealm policy is already wired into the Viewer.
 
 ## Verified picking path
 
-The upstream implementation of `LLPipeline::lineSegmentIntersectInWorld` was inspected directly.
+The upstream implementation of `LLPipeline::lineSegmentIntersectInWorld`
+was inspected directly. Its signature returns one `LLViewerObject*` and
+accepts output pointers for face, GLTF node/primitive, intersection, UV,
+normal and tangent data.
 
-- It iterates every region and a fixed set of spatial partitions: volume, bridge, avatar (explicitly noted as being used for attachments), control-avatar, terrain, tree and grass.
-- Each partition is queried only when `hasRenderType(part->mDrawableType)` is true.
-- It then performs a separate Avatar-partition intersection pass to apply an attachment-over-Avatar hit priority rule.
-- HUD picking is a separate `lineSegmentIntersectInHUD` path. It temporarily toggles the HUD render type on when needed and queries the HUD partition.
-- Therefore, a render mask can affect picking as well as rendering. A careless mask that clears Avatar/HUD categories can break attachments and HUD clicks. Picking needs an explicit policy that preserves Avatar/attachment/HUD partitions while suppressing only verified world partitions.
+- It iterates every region and a fixed set of spatial partitions: volume,
+  bridge, avatar (explicitly commented as being used for attachments),
+  control-avatar, terrain, tree and grass.
+- A partition is queried only when `hasRenderType(part->mDrawableType)`
+  succeeds. The partition's `lineSegmentIntersect` returns its nearest hit
+  for the current ray segment; the caller shortens the ray endpoint to that
+  hit before testing later partitions.
+- It then performs a separate Avatar-partition intersection pass to apply an
+  attachment-over-Avatar hit priority rule, with a 0.1m override threshold.
+  This pass must remain intact for normal SL Avatar/attachment interactions.
+- HUD picking is a separate `lineSegmentIntersectInHUD` path. It temporarily
+  toggles the HUD render type on when needed and queries the HUD partition.
+- After the spatial-partition loops, the function performs a separate
+  `LL::GLTFSceneManager::instance().lineSegmentIntersect(...)` query. This
+  GLTF hit can replace the previously selected drawable. A partition-only
+  filter therefore does not fully filter GLTF picking.
+- The function finally writes GLTF node/primitive and intersection outputs
+  and returns the selected drawable's Viewer object. Any new filter must keep
+  these output values coherent with the actual returned hit.
+
+### Critical implementation constraint
+
+Do not call the existing intersection routine, reject its returned object,
+and then return null: that would discard a potentially valid farther hit
+behind the rejected object. Do not merely clear a broad render-type bit:
+the same category may participate in Avatar/attachment or other required
+interaction paths.
+
+A correct filter must run while individual hit candidates are being
+considered, so a rejected world object does not shorten the ray and the
+search can continue to the next eligible candidate. The GLTFSceneManager
+path needs equivalent candidate-level behavior or an explicitly verified
+way to exclude only world GLTF candidates. This requires a narrow upstream
+Viewer hook, not a post-selection workaround.
 
 The selection manager is not the right first filtering point:
-`LLSelectMgr::selectObjectOnly` sends an `ObjectSelect` simulator message after local selection. The world ray intersection should reject the unwanted hit before selection dispatch; do not simulate selection denial by mutating simulator state or permissions.
+`LLSelectMgr::selectObjectOnly` sends an `ObjectSelect` simulator message
+after local selection. The world ray intersection should reject the unwanted
+hit before selection dispatch; do not simulate selection denial by mutating
+simulator state or permissions.
 
 ## Render-type mask caveat
 
-`pipeline.h` defines `LLRenderTypeMask` with a mixture of draw-pool types and render-pass aliases (including static, rigged and GLTF passes). Do not clear broad pool/pass masks merely because their names sound like “world geometry”. The exact partition-to-drawable-type mapping and attachment routing must be verified before choosing mask bits. In particular, `RENDER_TYPE_CONTROL_AV` is documented as Animesh and must not be confused with the normal Avatar attachment partition.
+`pipeline.h` defines `LLRenderTypeMask` with a mixture of draw-pool types
+and render-pass aliases (including static, rigged and GLTF passes). Do not
+clear broad pool/pass masks merely because their names sound like “world
+geometry”. The exact partition-to-drawable-type mapping and attachment routing
+must be verified before choosing mask bits. In particular,
+`RENDER_TYPE_CONTROL_AV` is documented as Animesh and must not be confused
+with the normal Avatar attachment partition. The partition construction order
+in `LLViewerRegion` is not itself proof of each partition's drawable mask.
 
 ## Implementation rules
 
-1. Keep the controller state check outside hot inner loops where possible; inactive state must preserve stock behavior exactly.
-2. Prefer filtering at a point where the Viewer still has the concrete `LLViewerObject`, Avatar association or spatial partition.
-3. Preserve real Avatar body, worn attachments, HUD, name tags and Avatar shadows. Do not infer Avatar ownership from rigged status alone.
-4. Ordinary world objects may use opaque, alpha, material, GLTF, tree, grass, terrain and water paths. A filter that covers only `PASS_SIMPLE` or only deferred pools is insufficient.
-5. Keep selection filtering Viewer-local and before selection dispatch. Do not send deselect/delete/update messages to the simulator as a side effect of presentation filtering.
-6. Do not alter collision, raycast physics, movement, parcel identity, simulator updates, or object permissions. Visual hiding does not remove SL physics blockers.
-7. Unknown classification must pass through until its source class is proven to be world geometry. Fail-closed only at a verified world-only boundary.
-8. On presentation exit, failed activation, region/parcel change, teleport and disconnect, restore normal render and picking behavior.
+1. Keep the controller state check outside hot inner loops where possible;
+   inactive state must preserve stock behavior exactly.
+2. Prefer filtering at a point where the Viewer still has the concrete
+   `LLViewerObject`, Avatar association or spatial partition.
+3. Preserve real Avatar body, worn attachments, HUD, name tags and Avatar
+   shadows. Do not infer Avatar ownership from rigged status alone.
+4. Ordinary world objects may use opaque, alpha, material, GLTF, tree, grass,
+   terrain and water paths. A filter that covers only `PASS_SIMPLE` or only
+   deferred pools is insufficient.
+5. Keep selection filtering Viewer-local and before selection dispatch. Do not
+   send deselect/delete/update messages to the simulator as a side effect of
+   presentation filtering.
+6. Do not alter collision, raycast physics, movement, parcel identity,
+   simulator updates, or object permissions. Visual hiding does not remove
+   SL physics blockers.
+7. Unknown classification must pass through until its source class is proven
+   to be world geometry. Fail-closed only at a verified world-only boundary.
+8. On presentation exit, failed activation, region/parcel change, teleport
+   and disconnect, restore normal render and picking behavior.
 
 ## Required implementation/test matrix
 
@@ -56,7 +109,7 @@ The selection manager is not the right first filtering point:
 | Rigged content | rigged group and rigged alpha paths | Worn hair, clothing, body parts and attachments remain. |
 | GLTF/PBR | opaque, alpha-mask, blend and rigged GLTF paths | SL GLTF world content is hidden; Avatar attachments remain. |
 | Terrain/water/grass/tree | corresponding partition and pass paths | Environment geometry is hidden without disabling unrelated sky/presentation resources. |
-| Picking | world ray hit result before `LLSelectMgr` dispatch; preserve separate Avatar and HUD paths | World prims cannot be selected; Avatar, attachment and HUD interactions still work. |
+| Picking | candidate-level world hit filtering, GLTF candidate filtering, and preservation of separate Avatar/HUD paths | World prims cannot be selected; eligible farther objects, Avatar, attachment and HUD interactions still work. |
 | Lifecycle | controller transitions and region/parcel events | All normal rendering and picking returns immediately on exit or invalidation. |
 
 ## Status
