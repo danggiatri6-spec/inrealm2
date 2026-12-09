@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+from packages.scene_pack.inrealm_scene_pack import ScenePackError, validate_manifest as validate_scene_pack_manifest
 
 
 def utcnow() -> datetime:
@@ -193,6 +195,38 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 UNIQUE(grid_id, region_id, region_handle, parcel_id)
             );
             CREATE INDEX IF NOT EXISTS idx_parcel_panorama_scene ON parcel_panorama_bindings(scene_id, active);
+            CREATE TABLE IF NOT EXISTS scene_assets (
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                asset_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                media_type TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(scene_id, asset_path)
+            );
+            CREATE TABLE IF NOT EXISTS scene_revision_assets (
+                scene_id TEXT NOT NULL,
+                revision_number INTEGER NOT NULL,
+                asset_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                media_type TEXT NOT NULL,
+                PRIMARY KEY(scene_id, revision_number, asset_path),
+                FOREIGN KEY(scene_id, revision_number) REFERENCES scene_revisions(scene_id, revision_number) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS panorama_delivery_grants (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                scene_id TEXT NOT NULL,
+                revision_number INTEGER NOT NULL,
+                asset_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(scene_id, revision_number, asset_path)
+                    REFERENCES scene_revision_assets(scene_id, revision_number, asset_path) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_panorama_grants_expiry ON panorama_delivery_grants(expires_at);
             """)
     initialize()
     # Additive migration for databases created by the early prototype.
