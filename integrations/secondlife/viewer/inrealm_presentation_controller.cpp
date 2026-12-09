@@ -17,7 +17,7 @@ bool isSecureAssetUri(const std::string& uri)
     }
 
     const std::size_t authority_start = scheme.size();
-        uri.find_first_of(" \t\r\n") != std::string::npos)
+    const std::size_t authority_end = uri.find_first_of("/?#", authority_start);
     const std::string authority = uri.substr(
         authority_start,
         authority_end == std::string::npos
