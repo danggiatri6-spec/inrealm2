@@ -38,7 +38,7 @@ The gateway's configured SL owner UUID is distinct from the InRealm account owne
 
 `POST /api/v1/sl/region-presence` accepts the documented fields and returns a five-minute preview URL. Requests are rate-limited per gateway and visitor. Only published public/unlisted Scenes can be handed off.
 
-`GET /preview/{ticket}` returns a read-only preview bootstrap containing the pinned Scene revision. It sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Tickets become invalid when expired, when the gateway is revoked, when the binding is disabled/changed, or when the Scene is no longer published/publicly previewable.
+The returned visitor URL uses the web application route `/preview/{ticket}`. The web app calls `GET /api/v1/preview/{ticket}` to retrieve the read-only bootstrap containing the pinned Scene revision. It sets `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. Tickets become invalid when expired, when the gateway is revoked, when the binding is disabled/changed, or when the Scene is no longer published/publicly previewable.
 
 The ticket is a short-lived bearer URL. The backend records the visitor UUID that caused issuance, but a normal browser request cannot prove that the person opening the URL is that SL avatar. Anyone receiving the URL can use it until it expires. Do not describe this as cryptographic visitor authentication.
 
