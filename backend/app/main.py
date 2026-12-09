@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 from .config import CORS_ORIGINS
 from .database import init_db
-from .routers import gateways, preview, scenes, sl
+from .routers import gateways, parcels, preview, scenes, sl
 from .schemas import ErrorBody, ErrorEnvelope
 
 app = FastAPI(title="InRealm2", version="0.2.0")
@@ -30,6 +30,7 @@ app.add_middleware(
 
 app.include_router(scenes.router)
 app.include_router(gateways.router)
+app.include_router(parcels.router)
 app.include_router(sl.router)
 app.include_router(preview.router)
 
