@@ -5,6 +5,7 @@ import "./style.css";
 
 type SceneModel = {
   id: string;
+  name?: string;
   asset: string;
   position?: [number, number, number];
   rotation?: [number, number, number, number];
@@ -63,11 +64,15 @@ function apiBaseUrl(): string {
 
 function resolveAssetUrl(base: string, path: string): string {
   if (!base) throw new Error("Scene asset delivery is not configured.");
-  if (/^(https?:|data:|\/\/)/i.test(path) || path.startsWith("/") || path.includes("\\\\")
-      || path.includes(":") || path.split("/").some((part) => part === "." || part === "..")) {
+  if (!/^[A-Za-z0-9._/-]+$/.test(path) || path.startsWith("/")
+      || path.split("/").some((part) => part === "." || part === "..")) {
     throw new Error("The Scene manifest contains an unsafe asset path.");
   }
-  return new URL(path, base.endsWith("/") ? base : base + "/").toString();
+  const resolvedBase = new URL(base, window.location.origin);
+  if (resolvedBase.protocol !== "https:" && resolvedBase.protocol !== "http:") {
+    throw new Error("Scene asset hosting must use HTTP or HTTPS.");
+  }
+  return new URL(path, resolvedBase.toString().endsWith("/") ? resolvedBase : resolvedBase.toString() + "/").toString();
 }
 
 async function loadBootstrap(ticket: string): Promise<PreviewBootstrap> {
