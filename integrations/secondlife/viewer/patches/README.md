@@ -53,3 +53,8 @@ Before Viewer build:
 4. Build the Windows Viewer and run the Avatar/attachment/neighbor-object regression checklist.
 
 Patch 0002 is authored against the same pinned upstream revision as Patch 0001. It has not yet been applied to a full local Viewer checkout or compiled; treat it as an integration candidate, not a validated binary.
+
+
+## Patch 0003 — Viewer source registration
+
+`0003-inrealm-viewer-source-registration.patch` adds `inrealm_presentation_controller.cpp` and `inrealm_viewer_bridge.cpp` to the pinned upstream `indra/newview/CMakeLists.txt` source list. Apply it after staging the four bridge/controller files and before configuring/building the Viewer.
