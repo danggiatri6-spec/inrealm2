@@ -39,6 +39,25 @@ def minimal_glb():
 
 
 class ScenePackTests(unittest.TestCase):
+
+    def test_cube_example_is_a_valid_self_contained_scene_pack(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        example_root = repo_root / "examples" / "cube-test"
+        manifest = json.loads((example_root / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(validate_manifest(manifest), {"assets/models/cube.gltf"})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            assets = root / "assets"
+            (assets / "assets/models").mkdir(parents=True)
+            cube_asset = example_root / "assets/models/cube.gltf"
+            (assets / "assets/models/cube.gltf").write_bytes(cube_asset.read_bytes())
+            archive = root / "cube-test.inrealm"
+            export_pack(manifest, assets, archive)
+            destination = root / "imported"
+            imported = import_pack(archive, destination)
+            self.assertEqual(imported["scene"]["id"], "scene_cube_test")
+            self.assertTrue((destination / "assets/models/cube.gltf").is_file())
+
     def test_manifest_returns_referenced_assets(self):
         self.assertEqual(validate_manifest(sample_manifest()), {"assets/models/chair.glb"})
 
