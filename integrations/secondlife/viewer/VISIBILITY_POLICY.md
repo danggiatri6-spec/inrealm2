@@ -4,9 +4,10 @@ This policy is deliberately Viewer-local. It does not remove or modify simulator
 
 While a valid InRealm panorama presentation is active:
 - Keep real SL Avatar bodies, worn attachments, HUD, name tags and Avatar shadows visible by default.
-- Hide SL world objects, terrain, water, grass and trees.
+- Hide only positively classified SL world objects, terrain, water, grass and trees.
 - Preserve Avatar, attachment and HUD picking so ordinary SL interactions remain available.
-- Suppress world geometry picking and fail closed for unclassified objects.
+- Suppress picking only for positively classified world geometry.
+- Pass unknown categories through for both rendering and picking. Unknown classification is not evidence that content is safe to hide.
 - When presentation is disabled, every category returns to ordinary SL rendering and picking.
 
 ## Integration status
@@ -22,4 +23,4 @@ This PR adds the policy and standalone C++14 tests only. It does not yet wire al
 - Mouse object selection and transparent/rigged/unselectable object picking.
 - HUD and attachment interaction paths.
 
-Unknown world ownership must fail closed only while the presentation controller is Active. Exit, failed load, parcel/region change, teleport and disconnect must restore all normal SL paths.
+Unknown categories must pass through until a concrete Viewer hook proves that the content belongs to a world-only render/picking boundary. Exit, failed load, parcel/region change, teleport and disconnect must restore all normal SL paths.
