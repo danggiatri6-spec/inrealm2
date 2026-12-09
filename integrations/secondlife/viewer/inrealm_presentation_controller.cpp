@@ -66,7 +66,7 @@ bool InRealmPresentationController::beginAssetLoading(
         descriptor.scene_id.empty() ||
         descriptor.region_id.empty() ||
         descriptor.parcel_id.empty() ||
-        descriptor.panorama_asset_uri.rfind("https://", 0) != 0 ||
+        !isSecureAssetUri(descriptor.panorama_asset_uri) ||
         !descriptor.preserve_live_sl_avatar ||
         !descriptor.preserve_worn_attachments ||
         !std::isfinite(descriptor.panorama_rotation_degrees) ||
