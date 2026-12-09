@@ -28,6 +28,16 @@ int main()
     invalid = descriptor;
     invalid.panorama_asset_uri = "http://assets.example.invalid/panorama.jpg";
     assert(!controller.beginAssetLoading(invalid));
+
+    invalid = descriptor;
+    invalid.panorama_asset_uri = "https://";
+    assert(!controller.beginAssetLoading(invalid));
+    invalid = descriptor;
+    invalid.panorama_asset_uri = "https://user:secret@assets.example.invalid/panorama.jpg";
+    assert(!controller.beginAssetLoading(invalid));
+    invalid = descriptor;
+    invalid.panorama_asset_uri = "https://assets.example.invalid/unsafe path.jpg";
+    assert(!controller.beginAssetLoading(invalid));
     invalid = descriptor;
     invalid.preserve_live_sl_avatar = false;
     assert(!controller.beginAssetLoading(invalid));

@@ -190,6 +190,17 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 UNIQUE(grid_id, region_id, region_handle, parcel_id)
             );
             CREATE INDEX IF NOT EXISTS idx_parcel_panorama_scene ON parcel_panorama_bindings(scene_id, active);
+            CREATE TABLE IF NOT EXISTS viewer_asset_grants (
+                token_hash TEXT PRIMARY KEY,
+                binding_id TEXT NOT NULL REFERENCES parcel_panorama_bindings(id) ON DELETE CASCADE,
+                binding_revision INTEGER NOT NULL,
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                revision_number INTEGER NOT NULL,
+                owner_id TEXT,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_viewer_asset_grants_binding ON viewer_asset_grants(binding_id, expires_at);
             """)
     initialize()
     # Additive migration for databases created by the early prototype.
@@ -545,10 +556,70 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                                   (row["scene_id"], row["current_revision"])).fetchone()
             if revision is None:
                 raise HTTPException(404, detail={"code": "scene_revision_not_found", "message": "Published Scene revision is unavailable"})
+            manifest = json.loads(revision["manifest_json"])
+            environment = manifest.get("content", {}).get("environment")
+            if not isinstance(environment, dict) or not isinstance(environment.get("image"), str):
+                asset_delivery = {"status": "unsupported_scene", "message": "Native panorama presentation requires an environment image"}
+            else:
+                asset_root = Path(os.getenv("INREALM_ASSET_ROOT", str(Path(db_path).resolve().parent / "scene-assets"))).resolve()
+                environment_path = (asset_root / row["scene_id"] / str(row["current_revision"]) / environment["image"]).resolve()
+                if asset_root not in environment_path.parents or not environment_path.is_file():
+                    asset_delivery = {"status": "assets_not_uploaded", "message": "The immutable Scene Pack assets have not been uploaded"}
+                else:
+                    raw_grant = secrets.token_urlsafe(32)
+                    expires = utcnow() + timedelta(minutes=2)
+                    db.execute("""INSERT INTO viewer_asset_grants
+                        (token_hash,binding_id,binding_revision,scene_id,revision_number,owner_id,expires_at,created_at)
+                        VALUES(?,?,?,?,?,?,?,?)""",
+                        (digest(raw_grant), row["id"], row["revision"], row["scene_id"],
+                         row["current_revision"], owner_id, iso(expires), iso(utcnow())))
+                    base_url = os.getenv("INREALM_PUBLIC_BASE_URL", "https://inrealm.example").rstrip("/")
+                    asset_base = f"{base_url}/api/v1/viewer/assets/{raw_grant}/"
+                    asset_delivery = {
+                        "status": "ready",
+                        "scope": "single-parcel-scene-revision",
+                        "expiresAt": iso(expires),
+                        "assetBaseUrl": asset_base,
+                        "panoramaAssetUri": asset_base + environment["image"],
+                    }
         return {"presentationMode": "panorama", "bindingId": row["id"], "bindingRevision": row["revision"],
                 "sceneId": row["scene_id"], "sceneRevision": row["current_revision"],
-                "title": row["title"], "manifest": json.loads(revision["manifest_json"]),
-                "assetDelivery": {"status": "not_configured", "message": "Asset grants and immutable origin delivery are not yet implemented"}}
+                "title": row["title"], "manifest": manifest, "assetDelivery": asset_delivery}
+
+    @app.get("/api/v1/viewer/assets/{grant}/{asset_path:path}")
+    def fetch_viewer_asset(grant: str, asset_path: str, response: Response):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        with db_session() as db:
+            row = db.execute("""SELECT g.*,b.active,b.revision AS current_binding_revision,
+                                       s.status,s.visibility,s.owner_id AS scene_owner_id
+                                FROM viewer_asset_grants g
+                                JOIN parcel_panorama_bindings b ON b.id=g.binding_id
+                                JOIN scenes s ON s.id=g.scene_id
+                                WHERE g.token_hash=?""", (digest(grant),)).fetchone()
+            if row is None or not row["active"] or row["current_binding_revision"] != row["binding_revision"]:
+                raise HTTPException(404, detail={"code": "asset_grant_expired", "message": "Viewer asset grant is invalid or expired"})
+            if row["status"] != "published" or (row["visibility"] == "private" and row["scene_owner_id"] != row["owner_id"]):
+                raise HTTPException(404, detail={"code": "asset_grant_expired", "message": "Viewer asset grant is invalid or expired"})
+            expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
+            if utcnow() >= expires:
+                raise HTTPException(404, detail={"code": "asset_grant_expired", "message": "Viewer asset grant is invalid or expired"})
+            revision = db.execute("SELECT manifest_json FROM scene_revisions WHERE scene_id=? AND revision_number=?",
+                                  (row["scene_id"], row["revision_number"])).fetchone()
+            if revision is None:
+                raise HTTPException(404, detail={"code": "asset_not_found", "message": "Viewer asset is unavailable"})
+        try:
+            refs = validate_scene_pack_manifest(json.loads(revision["manifest_json"]))
+        except ScenePackError:
+            raise HTTPException(404, detail={"code": "asset_not_found", "message": "Viewer asset is unavailable"})
+        if asset_path not in refs:
+            raise HTTPException(404, detail={"code": "asset_not_found", "message": "Viewer asset is unavailable"})
+        asset_root = Path(os.getenv("INREALM_ASSET_ROOT", str(Path(db_path).resolve().parent / "scene-assets"))).resolve()
+        target = (asset_root / row["scene_id"] / str(row["revision_number"]) / asset_path).resolve()
+        if asset_root not in target.parents or not target.is_file():
+            raise HTTPException(404, detail={"code": "asset_not_found", "message": "Viewer asset is unavailable"})
+        media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        return FileResponse(target, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"})
 
     @app.post("/api/v1/sl/region-presence")
     def region_presence(body: PresenceRequest, gateway: sqlite3.Row = Depends(get_gateway)):
