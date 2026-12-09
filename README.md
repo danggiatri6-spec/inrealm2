@@ -1,0 +1,45 @@
+# InRealm2
+
+InRealm2 is initially a lightweight Scene creation, packaging, preview, and management platform. A Scene is a viewable 3D composition, not an enterable virtual space.
+
+## Initial product scope
+
+- Create and edit a Scene.
+- Save and export a Scene as a portable Scene Pack.
+- Preview a Scene in a web viewer (orbit, pan, zoom).
+- Manage, share, claim, and authorize Scene Packs.
+- Connect Second Life regions to InRealm2 through an in-world LSL gateway.
+
+## Explicit non-goals for the initial release
+
+- No avatar entry into an InRealm Scene.
+- No avatar locomotion, collision, or physics simulation.
+- No multiplayer Scene simulation or real-time avatar synchronization.
+- No modification or fork requirement for the Second Life Viewer.
+- No requirement to transfer Second Life inventory or assets to InRealm.
+
+## Second Life integration
+
+The initial SL integration is a region-side LSL connector. It detects avatars present in a configured region, requests the corresponding Scene landing URL from the InRealm2 backend, and asks the SL Viewer to open that URL with `llLoadURL`.
+
+**Viewer limitation:** LSL cannot silently force a viewer to open an external browser or web page. `llLoadURL` presents a viewer confirmation prompt; each visitor decides whether to open it. The connector must not claim that opening is automatic or guaranteed.
+
+## Architecture boundary
+
+- **SL LSL Gateway:** region presence detection and outbound HTTPS requests only.
+- **InRealm2 API:** validates the gateway, maps region identifiers to published Scenes, and issues short-lived visitor links.
+- **Web Scene Viewer:** displays the selected Scene as a non-enterable 3D preview.
+- **Scene Pack:** portable scene manifest and assets, independent of SL Viewer internals.
+
+## Security baseline
+
+- Never request or store a user's SL password.
+- Treat an SL UUID as an external identity identifier, not proof of account ownership by itself.
+- Authenticate gateways with a revocable per-gateway credential; do not embed a shared platform secret in public LSL source.
+- Issue short-lived, scoped visitor URLs. Do not expose private Scene storage credentials to LSL.
+- Rate-limit requests and avoid repeatedly prompting the same visitor.
+- Respect parcel/region script permissions and visitor choice.
+
+## Current implementation status
+
+This repository was initialized with the product boundary and integration contract. Backend endpoint implementation and web Scene preview are subsequent implementation tasks.
