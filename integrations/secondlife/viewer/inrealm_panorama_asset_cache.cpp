@@ -2,10 +2,12 @@
 
 #include <cstdio>
 #include <fstream>
-#include <sstream>
+#include <iterator>
+#include <cerrno>
 
 #if defined(_WIN32)
 #include <direct.h>
+#include <sys/stat.h>
 #else
 #include <sys/stat.h>
 #endif
@@ -42,12 +44,13 @@ bool makeDirectory(const std::string& path)
 {
 #if defined(_WIN32)
     if (_mkdir(path.c_str()) == 0) return true;
+    struct _stat info;
+    return errno == EEXIST && _stat(path.c_str(), &info) == 0 && (info.st_mode & _S_IFDIR) != 0;
 #else
     if (mkdir(path.c_str(), 0700) == 0) return true;
+    struct stat info;
+    return errno == EEXIST && stat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode);
 #endif
-    // Existing directory is acceptable. The caller supplies a private cache root.
-    std::ifstream probe(path.c_str(), std::ios::binary);
-    return probe.good();
 }
 
 bool readFile(const std::string& path, std::vector<unsigned char>& bytes)
@@ -64,9 +67,10 @@ bool VerifiedPanoramaAssetCache::validDescriptor(
     const PanoramaAssetGrant& descriptor, std::int64_t now_epoch_seconds)
 {
     if (descriptor.api_origin.compare(0, 8, "https://") != 0 ||
-        descriptor.api_origin.find_first_of("?#@") != std::string::npos ||
+        descriptor.api_origin.find_first_of("?#@ ") != std::string::npos ||
+        descriptor.api_origin.find('/', 8) != std::string::npos ||
         descriptor.api_origin.size() <= 8 ||
-        descriptor.endpoint.compare(0, 25, "/api/v1/delivery/assets/") != 0 ||
+        descriptor.endpoint.compare(0, 24, "/api/v1/delivery/assets/") != 0 ||
         !isGrantToken(descriptor.grant) ||
         !isHexDigest(descriptor.sha256) ||
         (descriptor.extension != ".jpg" && descriptor.extension != ".jpeg" &&
@@ -83,13 +87,14 @@ bool VerifiedPanoramaAssetCache::validDescriptor(
 bool VerifiedPanoramaAssetCache::fetchAndCache(
     const PanoramaAssetGrant& descriptor,
     const std::string& cache_root,
+    const std::string& session_bearer,
     std::int64_t now_epoch_seconds,
     const FetchFunction& fetch,
     const Sha256Function& sha256,
     std::string& local_path) const
 {
     local_path.clear();
-    if (cache_root.empty() || !fetch || !sha256 ||
+    if (cache_root.empty() || session_bearer.empty() || !fetch || !sha256 ||
         !validDescriptor(descriptor, now_epoch_seconds))
     {
         return false;
@@ -110,7 +115,7 @@ bool VerifiedPanoramaAssetCache::fetchAndCache(
     }
 
     bytes.clear();
-    if (!fetch(descriptor.api_origin, descriptor.endpoint, descriptor.grant, bytes) ||
+    if (!fetch(descriptor.api_origin, descriptor.endpoint, session_bearer, descriptor.grant, bytes) ||
         bytes.empty() || sha256(bytes) != descriptor.sha256)
     {
         return false;
