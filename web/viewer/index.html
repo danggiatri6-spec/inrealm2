@@ -157,15 +157,45 @@
       return url.toString();
     }
 
+    async function fetchVerifiedAsset(assets, path) {
+      const asset = assets.find(x => x.path === path);
+      if (!asset) return null;
+      const url = assetUrl(assets, path);
+      if (!/^[0-9a-f]{64}$/i.test(asset.sha256 || '')) {
+        throw new Error('Cloud returned an invalid SHA-256 digest for an asset.');
+      }
+      const response = await fetch(url, {
+        headers: { Accept: asset.media_type || '*/*' },
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (!response.ok) {
+        throw new Error(`Asset download failed (${response.status}): ${path}`);
+      }
+      const bytes = await response.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+      if (actual !== asset.sha256.toLowerCase()) {
+        throw new Error(`Asset SHA-256 mismatch: ${path}`);
+      }
+      return { bytes, mediaType: asset.media_type || 'application/octet-stream' };
+    }
+
     async function applyEnvironment(manifest, assets) {
       const env = manifest?.content?.environment;
       if (!env || env.type !== 'equirectangular' || !env.image) return;
-      const url = assetUrl(assets, env.image);
-      if (!url) return;
+      const verified = await fetchVerifiedAsset(assets, env.image);
+      if (!verified) return;
+      const objectUrl = URL.createObjectURL(new Blob([verified.bytes], { type: verified.mediaType }));
       const loader = new THREE.TextureLoader();
-      const tex = await new Promise((resolve, reject) => {
-        loader.load(url, resolve, undefined, reject);
-      });
+      let tex;
+      try {
+        tex = await new Promise((resolve, reject) => {
+          loader.load(objectUrl, resolve, undefined, reject);
+        });
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
       tex.mapping = THREE.EquirectangularReflectionMapping;
       tex.colorSpace = THREE.SRGBColorSpace;
       scene.background = tex;
@@ -185,12 +215,10 @@
       const models = manifest?.content?.models || [];
       const loader = new GLTFLoader();
       for (const m of models) {
-        const url = assetUrl(assets, m.asset);
-        if (!url) continue;
         try {
-          const gltf = await new Promise((resolve, reject) => {
-            loader.load(url, resolve, undefined, reject);
-          });
+          const verified = await fetchVerifiedAsset(assets, m.asset);
+          if (!verified) continue;
+          const gltf = await loader.parseAsync(verified.bytes, '');
           const obj = gltf.scene;
           if (Array.isArray(m.position) && m.position.length === 3) {
             obj.position.fromArray(m.position);
