@@ -186,9 +186,10 @@ func (s Store) ResolveGatewayToken(ctx context.Context, raw string) (ResolvedGat
 	if len(raw)<32 || len(raw)>128{return ResolvedGateway{},ErrUnauthenticated}
 	var g ResolvedGateway
 	err:=s.DB.QueryRowContext(ctx,`
-		SELECT id::text,owner_user_id::text,COALESCE(sl_owner_id,''),token_hash
-		FROM sl_gateway_credentials
-		WHERE token_hash=$1 AND revoked_at IS NULL
+		SELECT g.id::text,g.owner_user_id::text,COALESCE(g.sl_owner_id,''),g.token_hash
+		FROM sl_gateway_credentials g
+		JOIN users u ON u.id=g.owner_user_id AND u.status='active'
+		WHERE g.token_hash=$1 AND g.revoked_at IS NULL
 	`,digestToken(raw)).Scan(&g.ID,&g.OwnerID,&g.SLOwnerID,&g.TokenHash)
 	if errors.Is(err,sql.ErrNoRows){return ResolvedGateway{},ErrUnauthenticated}
 	if err!=nil{return ResolvedGateway{},fmt.Errorf("resolve SL gateway token: %w",err)}
