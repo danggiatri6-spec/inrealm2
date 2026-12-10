@@ -81,6 +81,9 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 	secondMatch,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{RegionName:"Second Region",RegionCorner:"<512,512,0>",GatewayOwnerID:"11111111-1111-4111-8111-111111111111",AvatarID:"22222222-2222-4222-8222-222222222222"})
 	if err!=nil{t.Fatalf("resolve second region: %v",err)}
 	if secondMatch.ID!=second.ID{t.Fatalf("second region resolved binding %q, want %q",secondMatch.ID,second.ID)}
+	if _,err:=db.ExecContext(ctx,"UPDATE users SET status='suspended' WHERE id=$1",userID);err!=nil{t.Fatalf("suspend gateway owner: %v",err)}
+	if _,err:=store.ResolveGatewayToken(ctx,created.Token);!errors.Is(err,ErrUnauthenticated){t.Fatalf("suspended owner token error=%v, want ErrUnauthenticated",err)}
+	if _,err:=db.ExecContext(ctx,"UPDATE users SET status='active' WHERE id=$1",userID);err!=nil{t.Fatalf("reactivate gateway owner: %v",err)}
 	if _,err:=store.CreateBinding(ctx,userID,Binding{GatewayID:created.ID,WorldID:worldID,ScenePackageID:packageID,RegionName:"Duplicate Corner",RegionCorner:"< 256, 512, 0 >",Enabled:true});!errors.Is(err,ErrConflict){t.Fatalf("duplicate region-corner error=%v, want ErrConflict",err)}
 
 	for i:=0;i<60;i++{
