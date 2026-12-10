@@ -198,49 +198,88 @@ func TestOriginFailsClosedWhenGrantRegistryIsUnavailable(t *testing.T) {
 }
 
 func TestOriginAcceptsManifestV2SpatialAndShaderSettings(t *testing.T) {
- claims := world.SceneDownloadGrantClaims{SceneID: "forest", Version: "1.0.0"}
- manifest := map[string]any{
-  "schema_version": 2, "scene_id": "forest", "scene_version": "1.0.0",
-  "scene_file": "scene/main.glb", "scene_sha256": digest([]byte("scene")),
-  "coordinate_system": "gltf_y_up", "spawn_x": 0.0, "spawn_y": 0.0, "spawn_z": 0.0,
-  "spawn_yaw": 0.0, "ground_z": 0.0, "license": "CC0-1.0", "source": "test fixture",
-  "spatial": map[string]any{
-   "coordinate_system": "sl_region_z_up", "region_size_m": []float64{256, 256},
-   "region_offset_m": []float64{0, 0, 0}, "rotation_degrees": 0.0, "water_height_m": 20.0,
-  },
-  "environment": map[string]any{
-   "water": map[string]any{"wave_amplitude_m": 0.5, "wave_speed_mps": 1.0},
-   "weather": map[string]any{"wetness": 0.25, "fog_color": []float64{0.7, 0.8, 0.9}},
-  },
- }
- data, err := json.Marshal(manifest); if err != nil { t.Fatal(err) }
- parsed, err := decodeManifest(data, claims); if err != nil { t.Fatalf("valid v2 manifest rejected: %v", err) }
- if parsed.SchemaVersion != 2 || parsed.Spatial == nil || parsed.Spatial.WaterHeightM == nil || *parsed.Spatial.WaterHeightM != 20 { t.Fatalf("v2 spatial settings not preserved: %#v", parsed.Spatial) }
+	claims := world.SceneDownloadGrantClaims{SceneID: "forest", Version: "1.0.0"}
+	manifest := map[string]any{
+		"schema_version":    2,
+		"scene_id":          "forest",
+		"scene_version":     "1.0.0",
+		"scene_file":        "scene/main.glb",
+		"scene_sha256":      digest([]byte("scene")),
+		"coordinate_system": "gltf_y_up",
+		"spawn_x":           0.0, "spawn_y": 0.0, "spawn_z": 0.0,
+		"spawn_yaw": 0.0, "ground_z": 0.0,
+		"license": "CC0-1.0", "source": "test fixture",
+		"spatial": map[string]any{
+			"coordinate_system": "sl_region_z_up",
+			"region_size_m":     []float64{256, 256},
+			"region_offset_m":   []float64{0, 0, 0},
+			"rotation_degrees":  0.0,
+			"water_height_m":    20.0,
+		},
+		"environment": map[string]any{
+			"water":   map[string]any{"wave_amplitude_m": 0.5, "wave_speed_mps": 1.0},
+			"weather": map[string]any{"wetness": 0.25, "fog_color": []float64{0.7, 0.8, 0.9}},
+		},
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := decodeManifest(data, claims)
+	if err != nil {
+		t.Fatalf("valid v2 manifest rejected: %v", err)
+	}
+	if parsed.SchemaVersion != 2 || parsed.Spatial == nil || parsed.Spatial.WaterHeightM == nil || *parsed.Spatial.WaterHeightM != 20 {
+		t.Fatalf("v2 spatial settings not preserved: %#v", parsed.Spatial)
+	}
 }
 
 func TestOriginRejectsInvalidManifestV2Wetness(t *testing.T) {
- claims := world.SceneDownloadGrantClaims{SceneID: "forest", Version: "1.0.0"}
- manifest := map[string]any{
-  "schema_version": 2, "scene_id": "forest", "scene_version": "1.0.0",
-  "scene_file": "scene/main.glb", "scene_sha256": digest([]byte("scene")),
-  "coordinate_system": "gltf_y_up", "spawn_x": 0.0, "spawn_y": 0.0, "spawn_z": 0.0,
-  "spawn_yaw": 0.0, "ground_z": 0.0, "license": "CC0-1.0", "source": "test fixture",
-  "spatial": map[string]any{"coordinate_system": "sl_region_z_up", "region_size_m": []float64{256, 256}, "region_offset_m": []float64{0, 0, 0}, "rotation_degrees": 0.0, "water_height_m": 20.0},
-  "environment": map[string]any{"weather": map[string]any{"wetness": 1.1, "fog_color": []float64{0.7, 0.8, 0.9}}},
- }
- data, err := json.Marshal(manifest); if err != nil { t.Fatal(err) }
- if _, err := decodeManifest(data, claims); err == nil { t.Fatal("invalid v2 wetness unexpectedly accepted") }
+	claims := world.SceneDownloadGrantClaims{SceneID: "forest", Version: "1.0.0"}
+	manifest := map[string]any{
+		"schema_version": 2,
+		"scene_id":       "forest", "scene_version": "1.0.0",
+		"scene_file": "scene/main.glb", "scene_sha256": digest([]byte("scene")),
+		"coordinate_system": "gltf_y_up",
+		"spawn_x":           0.0, "spawn_y": 0.0, "spawn_z": 0.0,
+		"spawn_yaw": 0.0, "ground_z": 0.0,
+		"license": "CC0-1.0", "source": "test fixture",
+		"spatial": map[string]any{
+			"coordinate_system": "sl_region_z_up", "region_size_m": []float64{256, 256},
+			"region_offset_m": []float64{0, 0, 0}, "rotation_degrees": 0.0, "water_height_m": 20.0,
+		},
+		"environment": map[string]any{
+			"weather": map[string]any{"wetness": 1.1, "fog_color": []float64{0.7, 0.8, 0.9}},
+		},
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeManifest(data, claims); err == nil {
+		t.Fatal("invalid v2 wetness unexpectedly accepted")
+	}
 }
 
 func TestOriginV2RequiresExplicitSpatialWaterHeight(t *testing.T) {
- claims := world.SceneDownloadGrantClaims{SceneID: "forest", Version: "1.0.0"}
- manifest := map[string]any{
-  "schema_version": 2, "scene_id": "forest", "scene_version": "1.0.0",
-  "scene_file": "scene/main.glb", "scene_sha256": digest([]byte("scene")),
-  "coordinate_system": "gltf_y_up", "spawn_x": 0.0, "spawn_y": 0.0, "spawn_z": 0.0,
-  "spawn_yaw": 0.0, "ground_z": 0.0, "license": "CC0-1.0", "source": "test fixture",
-  "spatial": map[string]any{"coordinate_system": "sl_region_z_up", "region_size_m": []float64{256, 256}, "region_offset_m": []float64{0, 0, 0}, "rotation_degrees": 0.0},
- }
- data, err := json.Marshal(manifest); if err != nil { t.Fatal(err) }
- if _, err := decodeManifest(data, claims); err == nil { t.Fatal("v2 manifest without explicit water_height_m unexpectedly accepted") }
+	claims := world.SceneDownloadGrantClaims{SceneID: "forest", Version: "1.0.0"}
+	manifest := map[string]any{
+		"schema_version": 2, "scene_id": "forest", "scene_version": "1.0.0",
+		"scene_file": "scene/main.glb", "scene_sha256": digest([]byte("scene")),
+		"coordinate_system": "gltf_y_up",
+		"spawn_x":           0.0, "spawn_y": 0.0, "spawn_z": 0.0,
+		"spawn_yaw": 0.0, "ground_z": 0.0,
+		"license": "CC0-1.0", "source": "test fixture",
+		"spatial": map[string]any{
+			"coordinate_system": "sl_region_z_up", "region_size_m": []float64{256, 256},
+			"region_offset_m": []float64{0, 0, 0}, "rotation_degrees": 0.0,
+		},
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodeManifest(data, claims); err == nil {
+		t.Fatal("v2 manifest without explicit water_height_m unexpectedly accepted")
+	}
 }

@@ -105,97 +105,162 @@ func (h *Handler) claims(w http.ResponseWriter, r *http.Request) (world.SceneDow
 }
 
 type spatialManifestV2 struct {
- CoordinateSystem string `json:"coordinate_system"`
- RegionSizeM []float64 `json:"region_size_m"`
- RegionOffsetM []float64 `json:"region_offset_m"`
- RotationDegrees *float64 `json:"rotation_degrees"`
- WaterHeightM *float64 `json:"water_height_m"`
+	CoordinateSystem string    `json:"coordinate_system"`
+	RegionSizeM      []float64 `json:"region_size_m"`
+	RegionOffsetM    []float64 `json:"region_offset_m"`
+	RotationDegrees  *float64  `json:"rotation_degrees"`
+	WaterHeightM     *float64  `json:"water_height_m"`
 }
+
 type waterShaderV2 struct {
- WaveAmplitudeM *float64 `json:"wave_amplitude_m"`
- WaveSpeedMPS *float64 `json:"wave_speed_mps"`
+	WaveAmplitudeM *float64 `json:"wave_amplitude_m"`
+	WaveSpeedMPS   *float64 `json:"wave_speed_mps"`
 }
+
 type weatherShaderV2 struct {
- Wetness *float64 `json:"wetness"`
- FogColor []float64 `json:"fog_color"`
+	Wetness  *float64  `json:"wetness"`
+	FogColor []float64 `json:"fog_color"`
 }
+
 type environmentManifestV2 struct {
- Water *waterShaderV2 `json:"water,omitempty"`
- Weather *weatherShaderV2 `json:"weather,omitempty"`
+	Water   *waterShaderV2   `json:"water,omitempty"`
+	Weather *weatherShaderV2 `json:"weather,omitempty"`
 }
+
 type manifestV1 struct {
-	SchemaVersion int `json:"schema_version"`
-	SceneID string `json:"scene_id"`
-	SceneVersion string `json:"scene_version"`
-	SceneFile string `json:"scene_file"`
-	SceneSHA256 string `json:"scene_sha256"`
+	SchemaVersion    int    `json:"schema_version"`
+	SceneID          string `json:"scene_id"`
+	SceneVersion     string `json:"scene_version"`
+	SceneFile        string `json:"scene_file"`
+	SceneSHA256      string `json:"scene_sha256"`
 	CoordinateSystem string `json:"coordinate_system"`
-	CollisionFile string `json:"collision_file"`
+	CollisionFile    string `json:"collision_file"`
 	CollisionSHA256 string `json:"collision_sha256"`
-	HeightmapFile string `json:"heightmap_file"`
+	HeightmapFile    string `json:"heightmap_file"`
 	HeightmapSHA256 string `json:"heightmap_sha256"`
-	SpawnX float64 `json:"spawn_x"`
-	SpawnY float64 `json:"spawn_y"`
-	SpawnZ float64 `json:"spawn_z"`
-	SpawnYaw float64 `json:"spawn_yaw"`
-	GroundZ float64 `json:"ground_z"`
-	License string `json:"license"`
-	Source string `json:"source"`
- Spatial *spatialManifestV2 `json:"spatial,omitempty"`
- Environment *environmentManifestV2 `json:"environment,omitempty"`
+	SpawnX           float64 `json:"spawn_x"`
+	SpawnY           float64 `json:"spawn_y"`
+	SpawnZ           float64 `json:"spawn_z"`
+	SpawnYaw         float64 `json:"spawn_yaw"`
+	GroundZ          float64 `json:"ground_z"`
+	License          string `json:"license"`
+	Source           string `json:"source"`
+	Spatial          *spatialManifestV2 `json:"spatial,omitempty"`
+	Environment      *environmentManifestV2 `json:"environment,omitempty"`
 }
 
 func decodeManifest(data []byte, claims world.SceneDownloadGrantClaims) (manifestV1, error) {
 	var m manifestV1
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&m); err != nil { return m, fmt.Errorf("decode scene manifest: %w", err) }
+	if err := decoder.Decode(&m); err != nil {
+		return m, fmt.Errorf("decode scene manifest: %w", err)
+	}
 	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF { return m, errors.New("scene manifest contains trailing JSON") }
-	if (m.SchemaVersion != 1 && m.SchemaVersion != 2) || !sceneIDRE.MatchString(m.SceneID) || m.SceneID != claims.SceneID || m.SceneVersion != claims.Version ||
+	if err := decoder.Decode(&extra); err != io.EOF {
+		return m, errors.New("scene manifest contains trailing JSON")
+	}
+	if (m.SchemaVersion != 1 && m.SchemaVersion != 2) || !sceneIDRE.MatchString(m.SceneID) ||
+		m.SceneID != claims.SceneID || m.SceneVersion != claims.Version ||
 		!strings.HasSuffix(m.SceneFile, ".glb") || !digestRE.MatchString(m.SceneSHA256) ||
 		(m.CoordinateSystem != "gltf_y_up" && m.CoordinateSystem != "sl_z_up") ||
 		strings.TrimSpace(m.License) == "" || strings.TrimSpace(m.Source) == "" {
 		return m, errors.New("scene manifest does not match the signed package claims or supported schema")
 	}
 	if m.SchemaVersion == 1 {
-		if m.Spatial != nil || m.Environment != nil { return m, errors.New("schema_version 1 does not permit v2 spatial or environment fields") }
-	} else if err := validateManifestV2(m.Spatial, m.Environment); err != nil { return m, err }
-	if err := validateRelativeAsset(m.SceneFile); err != nil { return m, err }
+		if m.Spatial != nil || m.Environment != nil {
+			return m, errors.New("schema_version 1 does not permit v2 spatial or environment fields")
+		}
+	} else if err := validateManifestV2(m.Spatial, m.Environment); err != nil {
+		return m, err
+	}
+	if err := validateRelativeAsset(m.SceneFile); err != nil {
+		return m, err
+	}
 	if m.CollisionFile != "" {
-		if err := validateRelativeAsset(m.CollisionFile); err != nil { return m, err }
-		if !strings.HasSuffix(m.CollisionFile, ".csv") || m.CollisionFile == m.SceneFile { return m, errors.New("collision file must be a distinct CSV asset") }
-		if !digestRE.MatchString(m.CollisionSHA256) { return m, errors.New("collision asset digest is missing or invalid") }
-	} else if m.CollisionSHA256 != "" { return m, errors.New("collision digest provided without collision file") }
+		if err := validateRelativeAsset(m.CollisionFile); err != nil {
+			return m, err
+		}
+		if !strings.HasSuffix(m.CollisionFile, ".csv") || m.CollisionFile == m.SceneFile {
+			return m, errors.New("collision file must be a distinct CSV asset")
+		}
+		if !digestRE.MatchString(m.CollisionSHA256) {
+			return m, errors.New("collision asset digest is missing or invalid")
+		}
+	} else if m.CollisionSHA256 != "" {
+		return m, errors.New("collision digest provided without collision file")
+	}
 	if m.HeightmapFile != "" {
-		if err := validateRelativeAsset(m.HeightmapFile); err != nil { return m, err }
-		if !strings.HasSuffix(m.HeightmapFile, ".csv") || m.HeightmapFile == m.SceneFile || m.HeightmapFile == m.CollisionFile { return m, errors.New("heightmap file must be a distinct CSV asset") }
-		if !digestRE.MatchString(m.HeightmapSHA256) { return m, errors.New("heightmap asset digest is missing or invalid") }
-	} else if m.HeightmapSHA256 != "" { return m, errors.New("heightmap digest provided without heightmap file") }
+		if err := validateRelativeAsset(m.HeightmapFile); err != nil {
+			return m, err
+		}
+		if !strings.HasSuffix(m.HeightmapFile, ".csv") || m.HeightmapFile == m.SceneFile || m.HeightmapFile == m.CollisionFile {
+			return m, errors.New("heightmap file must be a distinct CSV asset")
+		}
+		if !digestRE.MatchString(m.HeightmapSHA256) {
+			return m, errors.New("heightmap asset digest is missing or invalid")
+		}
+	} else if m.HeightmapSHA256 != "" {
+		return m, errors.New("heightmap digest provided without heightmap file")
+	}
 	return m, nil
 }
 
-func finiteNumber(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
+func finiteNumber(value float64) bool {
+	return !math.IsNaN(value) && !math.IsInf(value, 0)
+}
 
 func validateManifestV2(spatial *spatialManifestV2, environment *environmentManifestV2) error {
- if spatial == nil || spatial.CoordinateSystem != "sl_region_z_up" { return errors.New("schema_version 2 requires spatial.coordinate_system=sl_region_z_up") }
- if len(spatial.RegionSizeM) != 2 || !finiteNumber(spatial.RegionSizeM[0]) || !finiteNumber(spatial.RegionSizeM[1]) || spatial.RegionSizeM[0] <= 0 || spatial.RegionSizeM[1] <= 0 || spatial.RegionSizeM[0] > 4096 || spatial.RegionSizeM[1] > 4096 { return errors.New("spatial.region_size_m must contain two finite values in (0, 4096]") }
- if len(spatial.RegionOffsetM) != 3 { return errors.New("spatial.region_offset_m must contain exactly three values") }
- for _, value := range spatial.RegionOffsetM { if !finiteNumber(value) || math.Abs(value) > 1000000 { return errors.New("spatial.region_offset_m values must be finite and within +/-1000000 metres") } }
- if spatial.RotationDegrees == nil || !finiteNumber(*spatial.RotationDegrees) || math.Abs(*spatial.RotationDegrees) > 360000 { return errors.New("spatial.rotation_degrees must be finite and within +/-360000 degrees") }
- if spatial.WaterHeightM == nil || !finiteNumber(*spatial.WaterHeightM) || math.Abs(*spatial.WaterHeightM) > 100000 { return errors.New("spatial.water_height_m must be finite and within +/-100000 metres") }
- if environment == nil { return nil }
- if environment.Water == nil && environment.Weather == nil { return errors.New("environment v2 must define water or weather parameters") }
- if water := environment.Water; water != nil {
-  if water.WaveAmplitudeM == nil || !finiteNumber(*water.WaveAmplitudeM) || *water.WaveAmplitudeM < 0 || *water.WaveAmplitudeM > 100 { return errors.New("environment.water.wave_amplitude_m must be in [0, 100]") }
-  if water.WaveSpeedMPS == nil || !finiteNumber(*water.WaveSpeedMPS) || *water.WaveSpeedMPS < 0 || *water.WaveSpeedMPS > 1000 { return errors.New("environment.water.wave_speed_mps must be in [0, 1000]") }
- }
- if weather := environment.Weather; weather != nil {
-  if weather.Wetness == nil || !finiteNumber(*weather.Wetness) || *weather.Wetness < 0 || *weather.Wetness > 1 { return errors.New("environment.weather.wetness must be in [0, 1]") }
-  if len(weather.FogColor) != 3 { return errors.New("environment.weather.fog_color must contain exactly three RGB values") }
-  for _, value := range weather.FogColor { if !finiteNumber(value) || value < 0 || value > 1 { return errors.New("environment.weather.fog_color RGB values must be in [0, 1]") } }
- }
- return nil
+	if spatial == nil || spatial.CoordinateSystem != "sl_region_z_up" {
+		return errors.New("schema_version 2 requires spatial.coordinate_system=sl_region_z_up")
+	}
+	if len(spatial.RegionSizeM) != 2 || !finiteNumber(spatial.RegionSizeM[0]) ||
+		!finiteNumber(spatial.RegionSizeM[1]) || spatial.RegionSizeM[0] <= 0 ||
+		spatial.RegionSizeM[1] <= 0 || spatial.RegionSizeM[0] > 4096 || spatial.RegionSizeM[1] > 4096 {
+		return errors.New("spatial.region_size_m must contain two finite values in (0, 4096]")
+	}
+	if len(spatial.RegionOffsetM) != 3 {
+		return errors.New("spatial.region_offset_m must contain exactly three values")
+	}
+	for _, value := range spatial.RegionOffsetM {
+		if !finiteNumber(value) || math.Abs(value) > 1000000 {
+			return errors.New("spatial.region_offset_m values must be finite and within +/-1000000 metres")
+		}
+	}
+	if spatial.RotationDegrees == nil || !finiteNumber(*spatial.RotationDegrees) || math.Abs(*spatial.RotationDegrees) > 360000 {
+		return errors.New("spatial.rotation_degrees must be finite and within +/-360000 degrees")
+	}
+	if spatial.WaterHeightM == nil || !finiteNumber(*spatial.WaterHeightM) || math.Abs(*spatial.WaterHeightM) > 100000 {
+		return errors.New("spatial.water_height_m must be finite and within +/-100000 metres")
+	}
+	if environment == nil {
+		return nil
+	}
+	if environment.Water == nil && environment.Weather == nil {
+		return errors.New("environment v2 must define water or weather parameters")
+	}
+	if water := environment.Water; water != nil {
+		if water.WaveAmplitudeM == nil || !finiteNumber(*water.WaveAmplitudeM) || *water.WaveAmplitudeM < 0 || *water.WaveAmplitudeM > 100 {
+			return errors.New("environment.water.wave_amplitude_m must be in [0, 100]")
+		}
+		if water.WaveSpeedMPS == nil || !finiteNumber(*water.WaveSpeedMPS) || *water.WaveSpeedMPS < 0 || *water.WaveSpeedMPS > 1000 {
+			return errors.New("environment.water.wave_speed_mps must be in [0, 1000]")
+		}
+	}
+	if weather := environment.Weather; weather != nil {
+		if weather.Wetness == nil || !finiteNumber(*weather.Wetness) || *weather.Wetness < 0 || *weather.Wetness > 1 {
+			return errors.New("environment.weather.wetness must be in [0, 1]")
+		}
+		if len(weather.FogColor) != 3 {
+			return errors.New("environment.weather.fog_color must contain exactly three RGB values")
+		}
+		for _, value := range weather.FogColor {
+			if !finiteNumber(value) || value < 0 || value > 1 {
+				return errors.New("environment.weather.fog_color RGB values must be in [0, 1]")
+			}
+		}
+	}
+	return nil
 }
 
 func validateRelativeAsset(name string) error {

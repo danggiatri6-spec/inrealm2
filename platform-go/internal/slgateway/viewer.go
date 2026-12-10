@@ -15,11 +15,11 @@ import (
 )
 
 type ViewerSceneHandler struct {
-	Store Store
-	Packages SceneGrantStore
-	Signer *world.SceneGrantSigner
+	Store              Store
+	Packages           SceneGrantStore
+	Signer             *world.SceneGrantSigner
 	SceneOriginBaseURL string
-	Now func() time.Time
+	Now                func() time.Time
 }
 
 func (h ViewerSceneHandler) Register(mux *http.ServeMux, auth identity.Authenticator) {
@@ -134,20 +134,20 @@ func (h ViewerSceneHandler) regionScene(w http.ResponseWriter, r *http.Request) 
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"scene": map[string]any{
-			"world_id": info.WorldID,
+			"world_id":   info.WorldID,
 			"package_id": info.ID,
-			"scene_id": info.SceneID,
-			"version": info.Version,
+			"scene_id":   info.SceneID,
+			"version":    info.Version,
 			"manifest": map[string]any{
-				"url": viewerManifestURL(h.SceneOriginBaseURL, info.WorldID, info.ID, info.Version),
+				"url":    viewerManifestURL(h.SceneOriginBaseURL, info.WorldID, info.ID, info.Version),
 				"sha256": info.ManifestSHA256,
 			},
 		},
 		"download_grant": map[string]any{
-			"token": token,
+			"token":      token,
 			"token_type": "Bearer",
-			"audience": "inrealm-scene-origin",
-			"scope": "scene-package:read",
+			"audience":   "inrealm-scene-origin",
+			"scope":      "scene-package:read",
 			"expires_at": expires,
 		},
 	})
@@ -171,7 +171,7 @@ func (s Store) ResolveViewerBinding(ctx context.Context, regionName, regionCorne
 		JOIN world_scene_packages p ON p.id = b.scene_package_id
 		  AND p.world_id = b.world_id AND p.status = 'published'
 		WHERE b.region_name = $1 AND b.region_corner = $2 AND b.enabled = TRUE
-		ORDER BY b.world_id, b.scene_package_id
+		ORDER BY b.world_id::text, b.scene_package_id::text
 		LIMIT 2
 	`, regionName, regionCorner)
 	if err != nil {
