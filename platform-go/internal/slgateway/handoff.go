@@ -49,6 +49,7 @@ func (s Store) IssueHandoff(ctx context.Context,gateway ResolvedGateway,b Bindin
 		SELECT $1,$6,g.id,b.id,g.owner_user_id,w.id,p.id,p.scene_id,p.version,p.manifest_sha256,
 		       $4,now(),now()+($5 * interval '1 second')
 		FROM sl_gateway_credentials g
+		JOIN users u ON u.id=g.owner_user_id AND u.status='active'
 		JOIN sl_region_bindings b ON b.gateway_id=g.id AND b.owner_user_id=g.owner_user_id
 		JOIN worlds w ON w.id=b.world_id AND w.owner_user_id=g.owner_user_id
 		JOIN world_scene_packages p ON p.id=b.scene_package_id AND p.world_id=w.id
@@ -76,6 +77,7 @@ func (s Store) RedeemHandoff(ctx context.Context,raw string)(Handoff,error) {
 	err=tx.QueryRowContext(ctx,`
 		UPDATE sl_handoff_tickets t SET redeemed_at=now()
 		FROM sl_gateway_credentials g
+		JOIN users u ON u.id=g.owner_user_id AND u.status='active'
 		JOIN sl_region_bindings b ON b.gateway_id=g.id AND b.owner_user_id=g.owner_user_id
 		JOIN worlds w ON w.id=b.world_id AND w.owner_user_id=g.owner_user_id
 		JOIN world_scene_packages p ON p.id=b.scene_package_id AND p.world_id=w.id
