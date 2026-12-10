@@ -90,6 +90,7 @@ func TestPostgresMigrations(t *testing.T) {
 		"sl_region_binding_owner_gateway_fk",
 		"sl_region_binding_world_owner_fk",
 		"sl_region_binding_package_world_fk",
+		"sl_region_bindings_full_scope_unique",
 		"sl_handoff_gateway_owner_fk",
 		"sl_handoff_binding_scope_fk",
 		"sl_handoff_package_world_fk",
