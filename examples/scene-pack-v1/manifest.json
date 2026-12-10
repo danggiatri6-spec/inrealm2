@@ -38,6 +38,32 @@
         ]
       }
     ],
-    "thumbnail": "thumbnails/preview.jpg"
+    "thumbnail": "thumbnails/preview.jpg",
+    "spatial": {
+      "coordinateSystem": "sl_region_z_up",
+      "regionSizeM": [
+        256,
+        256
+      ],
+      "regionOffsetM": [
+        0,
+        0,
+        20
+      ],
+      "rotationDegrees": 0,
+      "waterHeightM": 20
+    },
+    "water": {
+      "waveAmplitudeM": 0.7,
+      "waveSpeedMps": 1.2
+    },
+    "weather": {
+      "wetness": 0.35,
+      "fogColor": [
+        0.2,
+        0.3,
+        0.4
+      ]
+    }
   }
 }

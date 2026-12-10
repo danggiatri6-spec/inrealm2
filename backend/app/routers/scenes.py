@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -164,9 +164,10 @@ def duplicate_scene(
 
 
 @router.put("/{scene_id}/assets/{asset_path:path}")
-async def upload_asset(
+def upload_asset(
     scene_id: str,
     asset_path: str,
+    request: Request,
     owner_id: Annotated[str, Depends(require_owner)],
     db: Session = Depends(get_db),
     file: UploadFile = File(...),
@@ -177,9 +178,11 @@ async def upload_asset(
     # Basic path hygiene (full validation happens at revision time via scene_pack)
     if ".." in asset_path or asset_path.startswith("/") or "\\" in asset_path:
         raise HTTPException(status_code=400, detail="Invalid asset path")
-    data = await file.read()
+    declared_length = request.headers.get("content-length")
+    if declared_length and declared_length.isdigit() and int(declared_length) > storage.MAX_ASSET_BYTES + 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Asset exceeds configured size limit")
     try:
-        digest = storage.put_bytes(data)
+        digest, size_bytes = storage.put_stream(file.file)
     except ValueError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
     media = file.content_type or "application/octet-stream"
@@ -194,7 +197,7 @@ async def upload_asset(
                 scene_id=scene_id,
                 asset_path=asset_path,
                 sha256=digest,
-                size_bytes=len(data),
+                size_bytes=size_bytes,
                 media_type=media,
             )
         )
@@ -203,7 +206,7 @@ async def upload_asset(
         "scene_id": scene_id,
         "asset_path": asset_path,
         "sha256": digest,
-        "size_bytes": len(data),
+        "size_bytes": size_bytes,
         "media_type": media,
     }
 

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from .config import CORS_ORIGINS
 from .database import init_db
 from .routers import gateways, preview, scenes, sl
 from .schemas import ErrorBody, ErrorEnvelope
@@ -22,10 +23,10 @@ app = FastAPI(title="InRealm2", version="0.1.0-local")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-InRealm-Gateway"],
 )
 
 app.include_router(scenes.router)

@@ -42,6 +42,46 @@ class ScenePackTests(unittest.TestCase):
     def test_manifest_returns_referenced_assets(self):
         self.assertEqual(validate_manifest(sample_manifest()), {"assets/models/chair.glb"})
 
+    def test_accepts_sl_spatial_and_shader_parameters(self):
+        manifest = sample_manifest()
+        manifest["content"]["spatial"] = {
+            "coordinateSystem": "sl_region_z_up",
+            "regionSizeM": [256, 256],
+            "regionOffsetM": [0, 0, 20],
+            "rotationDegrees": 90,
+            "waterHeightM": 20,
+        }
+        manifest["content"]["water"] = {
+            "waveAmplitudeM": 0.7,
+            "waveSpeedMps": 1.2,
+        }
+        manifest["content"]["weather"] = {
+            "wetness": 0.35,
+            "fogColor": [0.2, 0.3, 0.4],
+        }
+        self.assertEqual(validate_manifest(manifest), {"assets/models/chair.glb"})
+
+    def test_rejects_out_of_range_shader_values(self):
+        manifest = sample_manifest()
+        manifest["content"]["weather"] = {
+            "wetness": 1.1,
+            "fogColor": [0.2, 0.3, 0.4],
+        }
+        with self.assertRaises(ScenePackError):
+            validate_manifest(manifest)
+
+    def test_rejects_invalid_region_dimensions(self):
+        manifest = sample_manifest()
+        manifest["content"]["spatial"] = {
+            "coordinateSystem": "sl_region_z_up",
+            "regionSizeM": [256, 0],
+            "regionOffsetM": [0, 0, 0],
+            "rotationDegrees": 0,
+            "waterHeightM": 20,
+        }
+        with self.assertRaises(ScenePackError):
+            validate_manifest(manifest)
+
     def test_rejects_parent_traversal(self):
         manifest = sample_manifest()
         manifest["content"]["models"][0]["asset"] = "../../outside.glb"

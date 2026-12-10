@@ -5,7 +5,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from .. import storage
@@ -19,6 +20,19 @@ router = APIRouter(tags=["preview"])
 
 
 def _resolve_ticket(raw_ticket: str, db: Session) -> PreviewTicket:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    redeemed = db.execute(
+        update(PreviewTicket)
+        .where(
+            PreviewTicket.ticket_hash == hash_token(raw_ticket),
+            PreviewTicket.redeemed.is_(False),
+            PreviewTicket.expires_at >= now,
+        )
+        .values(redeemed=True)
+        .execution_options(synchronize_session=False)
+    )
+    if redeemed.rowcount != 1:
+        raise HTTPException(status_code=404, detail="Invalid, expired, or already redeemed ticket")
     ticket = (
         db.query(PreviewTicket)
         .filter(PreviewTicket.ticket_hash == hash_token(raw_ticket))
@@ -26,12 +40,6 @@ def _resolve_ticket(raw_ticket: str, db: Session) -> PreviewTicket:
     )
     if not ticket:
         raise HTTPException(status_code=404, detail="Invalid or expired ticket")
-    now = datetime.now(timezone.utc)
-    exp = ticket.expires_at
-    if exp.tzinfo is None:
-        exp = exp.replace(tzinfo=timezone.utc)
-    if exp < now:
-        raise HTTPException(status_code=404, detail="Ticket expired")
     return ticket
 
 
@@ -76,9 +84,6 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
         )
     db.commit()
 
-    pt.redeemed = True
-    db.commit()
-
     return PreviewBootstrap(
         scene_id=scene.id,
         revision_number=pt.revision_number,
@@ -89,7 +94,7 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
 
 
 @router.get("/api/v1/delivery/assets/{grant}")
-def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
+def deliver_asset(grant: str, db: Session = Depends(get_db)) -> FileResponse:
     row = db.query(AssetGrant).filter(AssetGrant.grant_hash == hash_token(grant)).one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Invalid grant")
@@ -99,8 +104,8 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
         exp = exp.replace(tzinfo=timezone.utc)
     if exp < now:
         raise HTTPException(status_code=404, detail="Grant expired")
-    data = storage.get_bytes(row.sha256)
-    if data is None:
+    path = storage.get_path(row.sha256)
+    if path is None:
         raise HTTPException(status_code=404, detail="Asset missing")
 
     media = "application/octet-stream"
@@ -118,8 +123,8 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
     if link and link.media_type:
         media = link.media_type
 
-    return Response(
-        content=data,
+    return FileResponse(
+        path=path,
         media_type=media,
         headers={
             "Cache-Control": "private, max-age=60",

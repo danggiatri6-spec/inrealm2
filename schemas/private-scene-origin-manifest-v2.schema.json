@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://inrealm.example/schemas/private-scene-origin-manifest-v2.schema.json",
+  "title": "InRealm Private Scene Origin Manifest v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "scene_id",
+    "scene_version",
+    "scene_file",
+    "scene_sha256",
+    "coordinate_system",
+    "spawn_x",
+    "spawn_y",
+    "spawn_z",
+    "spawn_yaw",
+    "ground_z",
+    "license",
+    "source",
+    "spatial"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "scene_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,95}$"
+    },
+    "scene_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "scene_file": {
+      "$ref": "#/$defs/assetPath"
+    },
+    "scene_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "coordinate_system": {
+      "enum": [
+        "gltf_y_up",
+        "sl_z_up"
+      ]
+    },
+    "collision_file": {
+      "$ref": "#/$defs/assetPath"
+    },
+    "collision_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "heightmap_file": {
+      "$ref": "#/$defs/assetPath"
+    },
+    "heightmap_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "spawn_x": {
+      "type": "number"
+    },
+    "spawn_y": {
+      "type": "number"
+    },
+    "spawn_z": {
+      "type": "number"
+    },
+    "spawn_yaw": {
+      "type": "number"
+    },
+    "ground_z": {
+      "type": "number"
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "spatial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coordinate_system",
+        "region_size_m",
+        "region_offset_m",
+        "rotation_degrees",
+        "water_height_m"
+      ],
+      "properties": {
+        "coordinate_system": {
+          "const": "sl_region_z_up"
+        },
+        "region_size_m": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 4096
+          }
+        },
+        "region_offset_m": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000
+          }
+        },
+        "rotation_degrees": {
+          "type": "number",
+          "minimum": -360000,
+          "maximum": 360000
+        },
+        "water_height_m": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "water": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "wave_amplitude_m",
+            "wave_speed_mps"
+          ],
+          "properties": {
+            "wave_amplitude_m": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "wave_speed_mps": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          }
+        },
+        "weather": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "wetness",
+            "fog_color"
+          ],
+          "properties": {
+            "wetness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "fog_color": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "water"
+          ]
+        },
+        {
+          "required": [
+            "weather"
+          ]
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "assetPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[A-Za-z0-9._/-]+$"
+    }
+  }
+}

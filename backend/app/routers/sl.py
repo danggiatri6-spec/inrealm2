@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -16,6 +18,28 @@ from ..services.rate_limit import check_rate
 router = APIRouter(prefix="/api/v1/sl", tags=["secondlife"])
 
 
+def normalize_region_name(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
+def normalize_region_corner(value: str) -> str:
+    compact = re.sub(r"\s+", "", value)
+    match = re.fullmatch(r"<([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?)>", compact)
+    if not match:
+        return ""
+    parts = []
+    try:
+        for raw in match.groups():
+            number = Decimal(raw)
+            if not number.is_finite():
+                return ""
+            normalized = number.quantize(Decimal("1")) if number == number.to_integral_value() else number.normalize()
+            parts.append(format(normalized, "f"))
+    except InvalidOperation:
+        return ""
+    return "<" + ",".join(parts) + ">"
+
+
 @router.post("/region-presence", response_model=RegionPresenceResponse)
 def region_presence(
     body: RegionPresenceRequest,
@@ -25,15 +49,26 @@ def region_presence(
     # Rate limit per gateway + avatar
     check_rate(f"presence:{gateway.id}:{body.avatar_id}")
 
-    binding = (
+    candidates = (
         db.query(RegionBinding)
         .filter(
             RegionBinding.gateway_id == gateway.id,
             RegionBinding.enabled.is_(True),
         )
         .order_by(RegionBinding.id.desc())
-        .first()
+        .all()
     )
+    requested_name = normalize_region_name(body.region_name)
+    requested_corner = normalize_region_corner(body.region_corner)
+    # Normalize in Python so bindings created before this fix remain compatible.
+    matching = [
+        candidate for candidate in candidates
+        if normalize_region_name(candidate.region_name) == requested_name
+        and normalize_region_corner(candidate.region_corner) == requested_corner
+    ]
+    if len(matching) > 1:
+        raise HTTPException(status_code=409, detail="Multiple enabled Scene mappings exist for this SL region")
+    binding = matching[0] if matching else None
     if not binding:
         raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")
 

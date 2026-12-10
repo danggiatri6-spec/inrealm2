@@ -3,10 +3,10 @@
 // LSL cannot silently open a web page. llLoadURL displays a viewer confirmation dialog.
 //
 // Configure before use:
-//   API_URL        – backend region-presence endpoint
+//   API_URL        – public HTTPS Go backend region-presence endpoint
 //   GATEWAY_TOKEN  – unique revocable token from POST /api/v1/gateways (one-time reveal)
 
-string API_URL = "http://127.0.0.1:8000/api/v1/sl/region-presence";
+string API_URL = "https://YOUR_INREALM_HOST/api/v1/sl/region-presence";
 string GATEWAY_TOKEN = "REPLACE_WITH_UNIQUE_REVOCABLE_GATEWAY_TOKEN";
 
 integer POLL_SECONDS = 5;
@@ -175,11 +175,11 @@ default
 
         if (status != 200)
         {
-            if (avatar_id != NULL_KEY && retries < MAX_RETRIES && containsKey(gPresent, avatar_id))
+            if ((status == 0 || status >= 500) && avatar_id != NULL_KEY
+                && retries < MAX_RETRIES && containsKey(gPresent, avatar_id))
             {
-                // Simple delayed retry via timer-driven re-queue: remove from pending so timer can pick up,
-                // but bump a soft retry by re-adding after short wait is hard in pure LSL without sensors.
-                // Instead, re-send immediately with incremented retry (bounded).
+                // Retry only transient transport/server failures. Never retry 4xx
+                // authentication, binding or rate-limit responses immediately.
                 llOwnerSay("InRealm2 gateway HTTP " + (string)status + " — retry " + (string)(retries + 1));
                 if (pi != -1)
                 {
@@ -191,6 +191,7 @@ default
             else
             {
                 llOwnerSay("InRealm2 gateway request failed (HTTP " + (string)status + ").");
+                if (avatar_id != NULL_KEY) markPrompted(avatar_id);
                 if (pi != -1)
                 {
                     gPending = llDeleteSubList(gPending, pi, pi);

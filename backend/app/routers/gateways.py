@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,10 +11,32 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import GatewayCredential, RegionBinding, Scene
-from ..schemas import BindingCreate, BindingOut, GatewayCreate, GatewayOut
+from ..schemas import BindingCreate, BindingOut, BindingUpdate, GatewayCreate, GatewayOut
 from ..security import hash_token, new_opaque_id, require_owner
 
 router = APIRouter(prefix="/api/v1", tags=["gateways"])
+
+
+def _normalize_region_name(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
+def _normalize_region_corner(value: str) -> str:
+    compact = re.sub(r"\s+", "", value)
+    match = re.fullmatch(r"<([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?)>", compact)
+    if not match:
+        return ""
+    parts = []
+    try:
+        for raw in match.groups():
+            number = Decimal(raw)
+            if not number.is_finite():
+                return ""
+            normalized = number.quantize(Decimal("1")) if number == number.to_integral_value() else number.normalize()
+            parts.append(format(normalized, "f"))
+    except InvalidOperation:
+        return ""
+    return "<" + ",".join(parts) + ">"
 
 
 @router.post("/gateways", response_model=GatewayOut, status_code=201)
@@ -89,11 +113,15 @@ def create_binding(
     scene = db.query(Scene).filter(Scene.id == body.scene_id, Scene.owner_id == owner_id).one_or_none()
     if not scene:
         raise HTTPException(status_code=404, detail="Scene not found")
+    region_name = _normalize_region_name(body.region_name)
+    region_corner = _normalize_region_corner(body.region_corner)
+    if not region_name or len(region_name) > 128 or not region_corner or len(region_corner) > 128:
+        raise HTTPException(status_code=422, detail="A valid SL region name and corner are required")
     binding = RegionBinding(
         gateway_id=body.gateway_id,
         scene_id=body.scene_id,
-        region_name=body.region_name,
-        region_corner=body.region_corner,
+        region_name=region_name,
+        region_corner=region_corner,
         enabled=body.enabled,
     )
     db.add(binding)
@@ -131,3 +159,65 @@ def list_bindings(
         )
         for b in rows
     ]
+
+
+@router.patch("/bindings/{binding_id}", response_model=BindingOut)
+def update_binding(
+    binding_id: int,
+    body: BindingUpdate,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> BindingOut:
+    binding = (
+        db.query(RegionBinding)
+        .join(GatewayCredential)
+        .filter(RegionBinding.id == binding_id, GatewayCredential.owner_id == owner_id)
+        .one_or_none()
+    )
+    if not binding:
+        raise HTTPException(status_code=404, detail="Binding not found")
+    if body.scene_id is not None:
+        scene = db.query(Scene).filter(Scene.id == body.scene_id, Scene.owner_id == owner_id).one_or_none()
+        if not scene:
+            raise HTTPException(status_code=404, detail="Scene not found")
+        binding.scene_id = body.scene_id
+    if body.region_name is not None:
+        value = _normalize_region_name(body.region_name)
+        if not value or len(value) > 128:
+            raise HTTPException(status_code=422, detail="Invalid region name")
+        binding.region_name = value
+    if body.region_corner is not None:
+        value = _normalize_region_corner(body.region_corner)
+        if not value or len(value) > 128:
+            raise HTTPException(status_code=422, detail="Invalid region corner")
+        binding.region_corner = value
+    if body.enabled is not None:
+        binding.enabled = body.enabled
+    db.commit()
+    db.refresh(binding)
+    return BindingOut(
+        id=binding.id,
+        gateway_id=binding.gateway_id,
+        scene_id=binding.scene_id,
+        region_name=binding.region_name,
+        region_corner=binding.region_corner,
+        enabled=binding.enabled,
+    )
+
+
+@router.delete("/bindings/{binding_id}", status_code=204)
+def delete_binding(
+    binding_id: int,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> None:
+    binding = (
+        db.query(RegionBinding)
+        .join(GatewayCredential)
+        .filter(RegionBinding.id == binding_id, GatewayCredential.owner_id == owner_id)
+        .one_or_none()
+    )
+    if not binding:
+        raise HTTPException(status_code=404, detail="Binding not found")
+    db.delete(binding)
+    db.commit()
