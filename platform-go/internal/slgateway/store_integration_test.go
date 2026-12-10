@@ -106,9 +106,15 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 	wg.Wait()
 	if got:=successes.Load();got!=1{t.Fatalf("successful concurrent redemptions=%d, want exactly 1",got)}
 	if _,err:=store.RedeemHandoff(ctx,ticket);!errors.Is(err,ErrNotFound){t.Fatalf("replayed ticket error=%v, want ErrNotFound",err)}
+	pendingTicket,err:=store.IssueHandoff(ctx,resolved,binding,"22222222-2222-4222-8222-222222222222",2*time.Minute)
+	if err!=nil{t.Fatalf("issue pending ticket: %v",err)}
+	if err:=store.SetBindingEnabled(ctx,userID,binding.ID,false);err!=nil{t.Fatalf("disable region binding: %v",err)}
+	if _,err:=store.RedeemHandoff(ctx,pendingTicket);!errors.Is(err,ErrNotFound){t.Fatalf("redeem ticket for disabled binding error=%v, want ErrNotFound",err)}
+	if err:=store.SetBindingEnabled(ctx,userID,binding.ID,true);err!=nil{t.Fatalf("re-enable region binding: %v",err)}
 	rotated,err:=store.RotateGateway(ctx,userID,created.ID)
 	if err!=nil{t.Fatalf("rotate gateway: %v",err)}
 	if _,err:=store.ResolveGatewayToken(ctx,created.Token);!errors.Is(err,ErrUnauthenticated){t.Fatalf("old token after rotation error=%v, want ErrUnauthenticated",err)}
+	if _,err:=store.IssueHandoff(ctx,resolved,binding,"22222222-2222-4222-8222-222222222222",2*time.Minute);!errors.Is(err,ErrNotFound){t.Fatalf("stale resolved token issued a handoff after rotation: %v",err)}
 	if _,err:=store.ResolveGatewayToken(ctx,rotated.Token);err!=nil{t.Fatalf("new token after rotation failed: %v",err)}
 	if err:=store.RevokeGateway(ctx,userID,created.ID);err!=nil{t.Fatalf("revoke gateway: %v",err)}
 	if _,err:=store.ResolveGatewayToken(ctx,rotated.Token);!errors.Is(err,ErrUnauthenticated){t.Fatalf("revoked token error=%v, want ErrUnauthenticated",err)}
