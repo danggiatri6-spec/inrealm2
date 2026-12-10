@@ -24,10 +24,11 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 	if err:=platform.Migrate(ctx,db);err!=nil{t.Fatalf("apply migrations: %v",err)}
 
 	suffix:=fmt.Sprintf("%d",time.Now().UnixNano())
-	var userID,worldID,packageID string
+	var userID,otherUserID,worldID,packageID string
 	if err:=db.QueryRowContext(ctx,`
 		INSERT INTO users(email,display_name) VALUES($1,$2) RETURNING id::text
 	`,"slgateway-test-"+suffix+"@example.test","SL Gateway Test").Scan(&userID);err!=nil{t.Fatalf("create test user: %v",err)}
+	if err:=db.QueryRowContext(ctx,`INSERT INTO users(email,display_name) VALUES($1,$2) RETURNING id::text`, "slgateway-other-"+suffix+"@example.test", "Other User").Scan(&otherUserID);err!=nil{t.Fatalf("create other test user: %v",err)}
 	if err:=db.QueryRowContext(ctx,`
 		INSERT INTO worlds(slug,name,description,world_type,visibility,lifecycle_state,owner_user_id)
 		VALUES($1,'SL Gateway Test World','', 'resident','private','active',$2)
@@ -50,6 +51,7 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 		_,_=db.ExecContext(context.Background(),"DELETE FROM sl_gateway_credentials WHERE id=$1",created.ID)
 		_,_=db.ExecContext(context.Background(),"DELETE FROM world_scene_packages WHERE id=$1",packageID)
 		_,_=db.ExecContext(context.Background(),"DELETE FROM worlds WHERE id=$1",worldID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM users WHERE id=$1",otherUserID)
 		_,_=db.ExecContext(context.Background(),"DELETE FROM users WHERE id=$1",userID)
 	}()
 
@@ -58,6 +60,11 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 		RegionName:"Test Region",RegionCorner:"< 256, 512, 0 >",Enabled:true,
 	})
 	if err!=nil{t.Fatalf("create region binding: %v",err)}
+	otherItems,err:=store.ListGateways(ctx,otherUserID)
+	if err!=nil{t.Fatalf("list gateways as another user: %v",err)}
+	if len(otherItems)!=0{t.Fatalf("another user can see %d gateway(s)",len(otherItems))}
+	if err:=store.RevokeGateway(ctx,otherUserID,created.ID);!errors.Is(err,ErrNotFound){t.Fatalf("cross-owner revoke error=%v, want ErrNotFound",err)}
+	if _,err:=store.RotateGateway(ctx,otherUserID,created.ID);!errors.Is(err,ErrNotFound){t.Fatalf("cross-owner rotation error=%v, want ErrNotFound",err)}
 	resolved,err:=store.ResolveGatewayToken(ctx,created.Token)
 	if err!=nil{t.Fatalf("resolve gateway token: %v",err)}
 	matched,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{
@@ -67,6 +74,12 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 	})
 	if err!=nil{t.Fatalf("resolve exact region binding: %v",err)}
 	if matched.ID!=binding.ID{t.Fatalf("resolved binding %q, want %q",matched.ID,binding.ID)}
+	second,err:=store.CreateBinding(ctx,userID,Binding{GatewayID:created.ID,WorldID:worldID,ScenePackageID:packageID,RegionName:"Second Region",RegionCorner:"<512, 512, 0>",Enabled:true})
+	if err!=nil{t.Fatalf("create second region binding: %v",err)}
+	secondMatch,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{RegionName:"Second Region",RegionCorner:"<512,512,0>",GatewayOwnerID:"11111111-1111-4111-8111-111111111111",AvatarID:"22222222-2222-4222-8222-222222222222"})
+	if err!=nil{t.Fatalf("resolve second region: %v",err)}
+	if secondMatch.ID!=second.ID{t.Fatalf("second region resolved binding %q, want %q",secondMatch.ID,second.ID)}
+	if _,err:=store.CreateBinding(ctx,userID,Binding{GatewayID:created.ID,WorldID:worldID,ScenePackageID:packageID,RegionName:"Duplicate Corner",RegionCorner:"< 256, 512, 0 >",Enabled:true});!errors.Is(err,ErrConflict){t.Fatalf("duplicate region-corner error=%v, want ErrConflict",err)}
 
 	for i:=0;i<60;i++{
 		ok,err:=store.AllowPresence(ctx,created.ID)
@@ -93,4 +106,10 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 	wg.Wait()
 	if got:=successes.Load();got!=1{t.Fatalf("successful concurrent redemptions=%d, want exactly 1",got)}
 	if _,err:=store.RedeemHandoff(ctx,ticket);!errors.Is(err,ErrNotFound){t.Fatalf("replayed ticket error=%v, want ErrNotFound",err)}
+	rotated,err:=store.RotateGateway(ctx,userID,created.ID)
+	if err!=nil{t.Fatalf("rotate gateway: %v",err)}
+	if _,err:=store.ResolveGatewayToken(ctx,created.Token);!errors.Is(err,ErrUnauthenticated){t.Fatalf("old token after rotation error=%v, want ErrUnauthenticated",err)}
+	if _,err:=store.ResolveGatewayToken(ctx,rotated.Token);err!=nil{t.Fatalf("new token after rotation failed: %v",err)}
+	if err:=store.RevokeGateway(ctx,userID,created.ID);err!=nil{t.Fatalf("revoke gateway: %v",err)}
+	if _,err:=store.ResolveGatewayToken(ctx,rotated.Token);!errors.Is(err,ErrUnauthenticated){t.Fatalf("revoked token error=%v, want ErrUnauthenticated",err)}
 }
