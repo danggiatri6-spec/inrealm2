@@ -23,6 +23,8 @@ ASSET_GRANT_TTL = int(os.getenv("INREALM_ASSET_GRANT_TTL", "300"))
 # Rate limits (simple in-memory for local)
 REGION_PRESENCE_RATE_PER_MINUTE = int(os.getenv("INREALM_PRESENCE_RATE", "30"))
 
+CORS_ORIGINS = [origin.strip() for origin in os.getenv("INREALM_CORS_ORIGINS", "").split(",") if origin.strip()]
+
 # Asset limits (aligned with Scene Pack v1)
 MAX_ASSET_BYTES = 64 * 1024 * 1024
 

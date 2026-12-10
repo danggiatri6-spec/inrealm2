@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,6 +14,14 @@ from ..schemas import BindingCreate, BindingOut, GatewayCreate, GatewayOut
 from ..security import hash_token, new_opaque_id, require_owner
 
 router = APIRouter(prefix="/api/v1", tags=["gateways"])
+
+
+def _normalize_region_name(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
+def _normalize_region_corner(value: str) -> str:
+    return re.sub(r"\s+", "", value).casefold()
 
 
 @router.post("/gateways", response_model=GatewayOut, status_code=201)
@@ -92,8 +101,8 @@ def create_binding(
     binding = RegionBinding(
         gateway_id=body.gateway_id,
         scene_id=body.scene_id,
-        region_name=body.region_name,
-        region_corner=body.region_corner,
+        region_name=_normalize_region_name(body.region_name),
+        region_corner=_normalize_region_corner(body.region_corner),
         enabled=body.enabled,
     )
     db.add(binding)

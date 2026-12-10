@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -14,6 +15,14 @@ from ..security import hash_token, new_opaque_id, resolve_gateway
 from ..services.rate_limit import check_rate
 
 router = APIRouter(prefix="/api/v1/sl", tags=["secondlife"])
+
+
+def normalize_region_name(value: str) -> str:
+    return " ".join(value.split()).casefold()
+
+
+def normalize_region_corner(value: str) -> str:
+    return re.sub(r"\s+", "", value).casefold()
 
 
 @router.post("/region-presence", response_model=RegionPresenceResponse)
@@ -30,6 +39,8 @@ def region_presence(
         .filter(
             RegionBinding.gateway_id == gateway.id,
             RegionBinding.enabled.is_(True),
+            RegionBinding.region_name == normalize_region_name(body.region_name),
+            RegionBinding.region_corner == normalize_region_corner(body.region_corner),
         )
         .order_by(RegionBinding.id.desc())
         .first()
