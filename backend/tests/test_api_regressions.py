@@ -108,7 +108,7 @@ def test_region_presence_requires_exact_region_name_and_corner(api):
         headers={"X-InRealm-Gateway": token},
         json={
             "region_name": "  TEST   REGION ",
-            "region_corner": "< 256, 512, 0 >",
+            "region_corner": "<256.00000, 512.00000, 0.00000>",
             "gateway_owner_id": "local-owner",
             "avatar_id": "00000000-0000-0000-0000-000000000001",
         },

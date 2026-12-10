@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import re
 from typing import Annotated
 
@@ -21,7 +22,21 @@ def _normalize_region_name(value: str) -> str:
 
 
 def _normalize_region_corner(value: str) -> str:
-    return re.sub(r"\s+", "", value).casefold()
+    compact = re.sub(r"\s+", "", value)
+    match = re.fullmatch(r"<([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?)>", compact)
+    if not match:
+        return ""
+    parts = []
+    try:
+        for raw in match.groups():
+            number = Decimal(raw)
+            if not number.is_finite():
+                return ""
+            normalized = number.quantize(Decimal("1")) if number == number.to_integral_value() else number.normalize()
+            parts.append(format(normalized, "f"))
+    except InvalidOperation:
+        return ""
+    return "<" + ",".join(parts) + ">"
 
 
 @router.post("/gateways", response_model=GatewayOut, status_code=201)
