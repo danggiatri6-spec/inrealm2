@@ -1,0 +1,1554 @@
+openapi: 3.1.0
+info:
+  title: InRealm Control Plane API
+  version: 1.0.0
+  description: World Catalog, identity sessions and native Viewer device authorization. Production accepts verified OIDC bearer ID tokens and opaque InRealm sessions; the development header is opt-in and local-only.
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Process health
+      responses:
+        "200":
+          description: Process is running
+  /readyz:
+    get:
+      summary: Dependency readiness
+      responses:
+        "200":
+          description: PostgreSQL is ready
+        "503":
+          description: PostgreSQL is unavailable or not configured
+  /api/v1/auth/oidc/{provider}/start:
+    get:
+      summary: Start OIDC authorization-code login using state, nonce and PKCE
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"
+      responses:
+        "302":
+          description: Redirect to the configured identity provider
+        "404":
+          description: Provider is not configured for authorization-code login
+  /api/v1/auth/oidc/{provider}/callback:
+    get:
+      summary: Complete OIDC login or approve a pending native Viewer device
+      description: The callback requires the browser-bound HttpOnly, Secure, SameSite=Lax state cookie created by the start endpoint. State is one-time and expires after ten minutes; the authorization code is exchanged with PKCE, and the verified ID token nonce must match the stored nonce hash. Ordinary login returns an opaque session pair; device-bound state approves the pending device and returns only a confirmation page.
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: code
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: state
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: error
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: First-party session issued; response is no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, refresh_token, token_type, expires_at, refresh_expires_at]
+                properties:
+                  access_token:
+                    type: string
+                    description: Opaque InRealm session token; store securely and send as a Bearer token.
+                  refresh_token:
+                    type: string
+                    description: Opaque rotating refresh token; store securely and submit once to the refresh endpoint.
+                  refresh_expires_at:
+                    type: string
+                    format: date-time
+                  token_type:
+                    type: string
+                    enum: [Bearer]
+                  expires_at:
+                    type: string
+                    format: date-time
+        "400":
+          description: Missing, expired, mismatched or replayed state/code
+        "401":
+          description: Provider denied login or ID token verification failed
+        "403":
+          description: New account requires a verified email
+        "503":
+          description: OAuth login is not configured
+  /api/v1/auth/device/code:
+    post:
+      summary: Create a native Viewer device authorization
+      description: RFC 8628 device authorization request. Raw codes are never stored; the response is no-store. Enabled only when an HTTPS public base URL, registered Viewer client ID and OIDC authorization-code provider are configured.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [client_id]
+              properties:
+                client_id:
+                  type: string
+      responses:
+        "200":
+          description: Device authorization created
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [device_code, user_code, verification_uri, expires_in, interval]
+                properties:
+                  device_code:
+                    type: string
+                    description: High-entropy secret used only by the native Viewer token-poll request body.
+                  user_code:
+                    type: string
+                    description: Short-lived human code entered in the system browser; never put in a URL.
+                  verification_uri:
+                    type: string
+                    format: uri
+                  expires_in:
+                    type: integer
+                    minimum: 1
+                  interval:
+                    type: integer
+                    minimum: 5
+        "503":
+          description: Device authorization is not configured
+  /api/v1/auth/device/token:
+    post:
+      summary: Poll a device authorization and receive an InRealm session pair after approval
+      description: The native client must poll no faster than interval seconds. On slow_down it must increase the interval by five seconds. The device code is consumed exactly once; token issuance and consumption are committed in one database transaction. Responses are no-store.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [grant_type, device_code, client_id]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [urn:ietf:params:oauth:grant-type:device_code]
+                device_code:
+                  type: string
+                  minLength: 1
+                client_id:
+                  type: string
+      responses:
+        "200":
+          description: Opaque InRealm access and rotating refresh tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, refresh_token, token_type, expires_in, refresh_expires_at]
+                properties:
+                  access_token:
+                    type: string
+                  refresh_token:
+                    type: string
+                  token_type:
+                    type: string
+                    enum: [Bearer]
+                  expires_in:
+                    type: integer
+                  refresh_expires_at:
+                    type: string
+                    format: date-time
+        "400":
+          description: OAuth device error
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [authorization_pending, slow_down, access_denied, expired_token, invalid_grant, invalid_request]
+        "503":
+          description: Device authorization service unavailable
+  /api/v1/auth/device/verify/{provider}:
+    parameters:
+      - in: path
+        name: provider
+        required: true
+        schema:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"
+    get:
+      summary: Render browser form to enter the Viewer user code
+      responses:
+        "200":
+          description: No-store HTML verification form with a SameSite Strict CSRF cookie
+          content:
+            text/html:
+              schema:
+                type: string
+    post:
+      summary: Validate the user code and start OIDC authorization for device approval
+      description: The user code is accepted in a form body, never in the URL. Attempts are rate-limited by a hash of the TCP peer address. The OIDC callback binds the device to the verified account and returns no tokens to the browser.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [user_code, csrf_token]
+              properties:
+                user_code:
+                  type: string
+                csrf_token:
+                  type: string
+      responses:
+        "302":
+          description: Redirect to configured OIDC provider
+        "400":
+          description: Invalid or expired device code or CSRF token
+        "429":
+          description: Verification attempts rate limited
+  /api/v1/auth/refresh:
+    post:
+      summary: Rotate an opaque refresh token and issue a new access/refresh token pair
+      description: The refresh token is single-use. A successful request revokes it and returns a replacement. Reuse of a previously rotated token revokes the entire token family and its access session. Concurrent refresh requests using the same token are treated as reuse; clients must serialize refresh operations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+                  minLength: 1
+      responses:
+        "200":
+          description: Rotated token pair; response is no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, refresh_token, token_type, expires_at, refresh_expires_at]
+                properties:
+                  access_token:
+                    type: string
+                  refresh_token:
+                    type: string
+                  token_type:
+                    type: string
+                    enum: [Bearer]
+                  expires_at:
+                    type: string
+                    format: date-time
+                  refresh_expires_at:
+                    type: string
+                    format: date-time
+        "400":
+          description: Invalid request
+        "401":
+          description: Refresh token is unknown, expired, revoked or replayed
+        "503":
+          description: Refresh service unavailable
+  /api/v1/auth/logout:
+    post:
+      summary: Revoke the current first-party session
+      description: Requires an InRealm first-party session token; provider ID tokens are not accepted for logout.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Session revoked
+        "401":
+          description: Session is invalid or already revoked
+        "503":
+          description: Session store unavailable
+  /api/v1/auth/sessions:
+    get:
+      summary: List the authenticated user's active first-party sessions
+      description: Requires an opaque InRealm access session. The response never exposes token digests or raw tokens and marks the calling session as current.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Active sessions for the authenticated account
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, created_at, expires_at, current]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        created_at:
+                          type: string
+                          format: date-time
+                        expires_at:
+                          type: string
+                          format: date-time
+                        last_seen_at:
+                          type: string
+                          format: date-time
+                        current:
+                          type: boolean
+        "401":
+          description: First-party session is invalid
+  /api/v1/auth/sessions/{sessionID}:
+    parameters:
+      - in: path
+        name: sessionID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      summary: Revoke one session belonging to the authenticated account
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Session and its refresh-token family revoked
+        "401":
+          description: First-party session is invalid
+        "404":
+          description: Session does not exist or belongs to another account
+  /api/v1/auth/sessions/revoke-others:
+    post:
+      summary: Revoke all other sessions while preserving the current session
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Other sessions and their refresh-token families revoked
+        "401":
+          description: Current first-party session is invalid
+  /api/v1/identity/links:
+    post:
+      summary: Link another subject from an allowlisted OIDC issuer to the authenticated account
+      description: The client selects a server-configured provider key and submits its provider-signed ID token. The server verifies signature, issuer, audience and expiry using that provider’s verifier, then derives the canonical issuer and subject from verified claims. The target user always comes from the authenticated bearer token; email equality never links accounts. Clients cannot submit issuer URLs or client IDs.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [provider, id_token]
+              properties:
+                provider:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  description: Server-configured provider key; not an issuer URL.
+                id_token:
+                  type: string
+                  minLength: 1
+      responses:
+        "201":
+          description: External identity linked
+        "400":
+          description: Invalid request
+        "401":
+          description: Authentication or external ID token verification failed
+        "403":
+          description: Target account is inactive
+        "409":
+          description: External identity is already linked
+        "503":
+          description: Identity linking is not configured
+  /api/v1/worlds:
+    post:
+      summary: Create a world owned by the authenticated principal
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorld"
+      responses:
+        "201":
+          description: World created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/World"
+        "400":
+          description: Invalid request
+        "401":
+          description: Authentication required
+        "409":
+          description: Slug already exists
+    get:
+      summary: List worlds visible to the authenticated principal
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: Visible worlds
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/World"
+        "401":
+          description: Authentication required
+  /api/v1/worlds/{worldID}:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Get a world visible to the authenticated principal
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: World
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/World"
+        "400":
+          description: Invalid world ID
+        "404":
+          description: World not found or not visible
+    patch:
+      summary: Update world metadata or lifecycle state (owner only)
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWorld"
+      responses:
+        "200":
+          description: Updated world
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/World"
+        "400":
+          description: Invalid request
+        "403":
+          description: Caller is not the owner
+        "404":
+          description: World not found
+  /api/v1/worlds/{worldID}/scene-upload-sessions:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Create a short-lived owner-only scene upload session
+      description: Creates a one-use upload slot for an opaque package archive. Maximum three active sessions per world, 600 MiB per upload, one-hour expiry. The archive is stored only in quarantine and is not served by scene-origin or published to the catalog.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "201":
+          description: Upload session created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, world_id, status, max_bytes, expires_at]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  world_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    const: created
+                  max_bytes:
+                    type: integer
+                    format: int64
+                  expires_at:
+                    type: string
+                    format: date-time
+        "403":
+          description: Caller is not the world owner
+        "429":
+          description: Active upload-session limit reached
+  /api/v1/scene-upload-sessions/{sessionID}/content:
+    parameters:
+      - in: path
+        name: sessionID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      summary: Stream one opaque package archive into quarantine
+      description: Raw request body only; no caller filename or storage path is accepted. The server streams at most 600 MiB to a temporary file, syncs it, atomically creates the opaque quarantine object and records its SHA-256. A session can be uploaded only once. This endpoint does not extract, validate, scan or publish the archive.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Bytes stored in quarantine; validation is not yet complete
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session_id, status, content_bytes, content_sha256]
+                properties:
+                  session_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    const: uploaded
+                  content_bytes:
+                    type: integer
+                    format: int64
+                  content_sha256:
+                    type: string
+                    pattern: "^[0-9a-f]{64}$"
+        "400":
+          description: Empty or incomplete upload
+        "401":
+          description: Authentication required
+        "409":
+          description: Session expired, already used or unavailable
+        "413":
+          description: Upload exceeds the session or service size limit
+  /api/v1/worlds/{worldID}/scenes:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: List published scene packages in a world visible to the authenticated user
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: Published scene metadata only. Private manifest origins are withheld; entitlement-gated download authorization is separate.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ScenePackage"
+        "400":
+          description: Invalid world ID
+        "404":
+          description: World not found or not visible
+    post:
+      summary: Publish a scene package version (world owner only)
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishScenePackage"
+      responses:
+        "201":
+          description: Scene package published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenePackage"
+        "400":
+          description: Invalid metadata or manifest URL
+        "403":
+          description: Caller is not the world owner
+        "404":
+          description: World not found
+        "409":
+          description: Scene version already exists
+  /api/v1/worlds/{worldID}/scenes/{packageID}:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packageID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      summary: Disable or republish an immutable scene package version (world owner only)
+      description: Disabling removes the package from the published scene catalog. It does not delete previously downloaded client caches or revoke external object-store URLs.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [published, disabled]
+      responses:
+        "204":
+          description: Scene package status updated
+        "400":
+          description: Invalid world/package ID or status
+        "403":
+          description: Caller is not the world owner
+        "404":
+          description: Scene package not found
+  /api/v1/worlds/{worldID}/scenes/{packageID}/access:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packageID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Evaluate the authenticated user's access to a published scene package
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: Access decision; allowed=false means an entitlement is required
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [allowed, reason]
+                properties:
+                  allowed:
+                    type: boolean
+                  reason:
+                    type: string
+                    enum: [world_owner, world_access, entitled, entitlement_required]
+                  expires_at:
+                    type: string
+                    format: date-time
+        "401":
+          description: Authentication required
+        "404":
+          description: World is not visible or package is not published in an active world
+  /api/v1/worlds/{worldID}/scenes/{packageID}/download-grants:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packageID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Issue a five-minute signed capability for one published scene package
+      description: Requires current world visibility and scene entitlement. The Ed25519-signed token is intended for a private delivery origin that verifies the signature and enforces the exact world, package, version and manifest digest. This endpoint does not proxy or download bytes and never returns the private origin URL. The InRealm bearer token must not be forwarded to the delivery origin.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "201":
+          description: Short-lived package-scoped download grant
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, token_type, audience, scope, expires_at, package_id, version, manifest_sha256]
+                properties:
+                  token:
+                    type: string
+                    description: Ed25519-signed compact capability token
+                  token_type:
+                    type: string
+                    const: Bearer
+                  audience:
+                    type: string
+                    const: inrealm-scene-origin
+                  scope:
+                    type: string
+                    const: scene-package:read
+                  expires_at:
+                    type: string
+                    format: date-time
+                  package_id:
+                    type: string
+                    format: uuid
+                  version:
+                    type: string
+                  manifest_sha256:
+                    type: string
+                    pattern: "^[0-9a-f]{64}$"
+        "401":
+          description: Authentication required
+        "403":
+          description: Scene entitlement is missing or inactive
+        "404":
+          description: World is not visible or package is not published in an active world
+        "503":
+          description: Ed25519 grant signing key is not configured
+  /api/v1/worlds/{worldID}/scenes/{packageID}/entitlements:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packageID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Grant temporary or non-expiring owner-issued scene access
+      description: World-owner administrative grant only. Subscription and purchase grants must be issued by verified server-side billing integrations, never by this endpoint.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [user_id]
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                expires_at:
+                  type: string
+                  format: date-time
+      responses:
+        "201":
+          description: Owner-issued entitlement created or renewed
+        "400":
+          description: Invalid target user or expiry
+        "403":
+          description: Caller is not the world owner
+        "404":
+          description: World, package or active target user not found
+  /api/v1/worlds/{worldID}/scenes/{packageID}/entitlements/{userID}:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: packageID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: userID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      summary: Revoke a world-owner-issued scene entitlement
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "204":
+          description: Owner-issued entitlement revoked
+        "403":
+          description: Caller is not the world owner
+        "404":
+          description: Package or owner-issued entitlement not found
+  /api/v1/worlds/{worldID}/plans/{planCode}/scene-packages:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: planCode
+        required: true
+        schema:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"
+    put:
+      summary: Replace the scene-package allowlist for a world subscription plan (world owner only)
+      description: The server reconciles active subscription-backed grants in the same transaction. Removed packages are revoked; newly mapped packages are granted to eligible active subscriptions. Only published entitlement-gated packages in this world may be mapped. Clients cannot set their own subscription plan.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [package_ids]
+              properties:
+                package_ids:
+                  type: array
+                  maxItems: 500
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        "204":
+          description: Plan mapping replaced and current subscriptions reconciled
+        "400":
+          description: Invalid plan code, package ID or package eligibility
+        "403":
+          description: Caller is not the world owner
+        "500":
+          description: Mapping could not be persisted
+  /api/v1/sessions/{sessionID}/leave:
+    parameters:
+      - in: path
+        name: sessionID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Leave the authenticated user's active world session
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "204":
+          description: Session marked left and unused WebSocket tickets revoked
+        "403":
+          description: Session does not belong to the authenticated user
+  /api/v1/worlds/{worldID}/enter:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Enter a world and resolve the shared room instance
+      description: Requires current world and scene-package access. Returns a single-use WebSocket ticket bound to the user, session, instance and protocol version.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scene_package_id, protocol_version]
+              properties:
+                scene_package_id:
+                  type: string
+                  format: uuid
+                room_key:
+                  type: string
+                  default: main
+                  pattern: "^[a-z0-9][a-z0-9_-]{0,63}$"
+                client_build:
+                  type: string
+                  maxLength: 100
+                protocol_version:
+                  type: integer
+                  const: 1
+      responses:
+        "201":
+          description: Shared room resolved and one-time realtime ticket issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [world_instance_id, session_id, runtime_epoch, ws_ticket, ws_ticket_expires_at, realtime_path]
+                properties:
+                  world_instance_id:
+                    type: string
+                    format: uuid
+                  session_id:
+                    type: string
+                    format: uuid
+                  runtime_epoch:
+                    type: integer
+                    format: int64
+                  ws_ticket:
+                    type: string
+                  ws_ticket_expires_at:
+                    type: string
+                    format: date-time
+                  realtime_path:
+                    type: string
+        "400":
+          description: Invalid request or unsupported protocol
+        "403":
+          description: World or scene access denied
+  /api/v1/world-sessions/{sessionID}/checkpoint:
+    parameters:
+      - in: path
+        name: sessionID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Save the active user's world-session movement checkpoint
+      description: Stores a bounded position, normalized quaternion, velocity and grounded state for the authenticated owner of an active, unexpired session in a running instance.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [position, rotation, velocity, grounded]
+              properties:
+                position:
+                  type: array
+                  minItems: 3
+                  maxItems: 3
+                  items: { type: number, minimum: -1000000, maximum: 1000000 }
+                rotation:
+                  type: array
+                  minItems: 4
+                  maxItems: 4
+                  items: { type: number, minimum: -1, maximum: 1 }
+                velocity:
+                  type: array
+                  minItems: 3
+                  maxItems: 3
+                  items: { type: number, minimum: -10000, maximum: 10000 }
+                grounded:
+                  type: boolean
+      responses:
+        "204":
+          description: Checkpoint saved
+        "400":
+          description: Invalid checkpoint values
+        "404":
+          description: Session not found or not owned by caller
+        "409":
+          description: Session lease expired
+  /api/v1/world-sessions/{sessionID}/resume:
+    parameters:
+      - in: path
+        name: sessionID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      summary: Resume an existing world session and issue a new one-use WebSocket ticket
+      description: Keeps the same session and instance. Only active or suspended sessions with an unexpired lease can resume; left, revoked and expired sessions cannot be revived. Any previous unconsumed ticket is revoked. The response includes the latest saved checkpoint when present.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: Session resumed and a fresh one-use ticket issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [world_instance_id, session_id, runtime_epoch, ws_ticket, ws_ticket_expires_at, realtime_path]
+                properties:
+                  world_instance_id: { type: string, format: uuid }
+                  session_id: { type: string, format: uuid }
+                  runtime_epoch: { type: integer, format: int64 }
+                  ws_ticket: { type: string }
+                  ws_ticket_expires_at: { type: string, format: date-time }
+                  realtime_path: { type: string }
+                  checkpoint:
+                    type: object
+                    properties:
+                      position: { type: array, items: { type: number }, minItems: 3, maxItems: 3 }
+                      rotation: { type: array, items: { type: number }, minItems: 4, maxItems: 4 }
+                      velocity: { type: array, items: { type: number }, minItems: 3, maxItems: 3 }
+                      grounded: { type: boolean }
+                      checkpointed_at: { type: string, format: date-time }
+        "404":
+          description: Session not found or not owned by caller
+        "409":
+          description: Session lease expired or instance unavailable
+  /api/v1/instances/{instanceID}/audio-state:
+    parameters:
+      - in: path
+        name: instanceID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Read shared room audio state
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: Current room audio state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomAudioState"
+        "403":
+          description: Active world session required
+    put:
+      summary: Replace shared room audio state (world owner or admin only)
+      description: Uses expected_revision optimistic concurrency. The state is committed before the room.audio.state WebSocket broadcast. InRealm never fetches or proxies audio_url.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_revision, audio_url, playing, seek_ms, volume]
+              properties:
+                expected_revision:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                audio_url:
+                  type: string
+                  maxLength: 2048
+                  description: Empty for silence, otherwise absolute HTTPS media URL without credentials or fragment.
+                playing:
+                  type: boolean
+                seek_ms:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                  maximum: 604800000
+                volume:
+                  type: number
+                  minimum: 0
+                  maximum: 1
+      responses:
+        "200":
+          description: State committed and broadcast
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, sequence]
+                properties:
+                  state:
+                    $ref: "#/components/schemas/RoomAudioState"
+                  sequence:
+                    type: integer
+                    format: int64
+        "400":
+          description: Invalid room audio state
+        "403":
+          description: World owner or admin with active session required
+        "409":
+          description: expected_revision is stale
+  /api/v1/worlds/{worldID}/members:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: List world members (owner or admin only)
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: World members
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WorldMember"
+        "403":
+          description: Caller cannot manage members
+        "404":
+          description: World not found
+    post:
+      summary: Add an existing active user to a world (owner or admin only)
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [user_id, role]
+              properties:
+                user_id:
+                  type: string
+                  format: uuid
+                role:
+                  type: string
+                  enum: [admin, editor, resident, visitor]
+      responses:
+        "201":
+          description: Member added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorldMember"
+        "400":
+          description: Invalid request
+        "403":
+          description: Caller cannot manage members
+        "404":
+          description: World or target user not found
+        "409":
+          description: User is already a member
+  /api/v1/worlds/{worldID}/members/{userID}:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: userID
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      summary: Remove a world member; owner membership is protected (owner or admin only)
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "204":
+          description: Member removed
+        "403":
+          description: Caller cannot manage members
+        "404":
+          description: World or removable member not found
+  /api/v1/worlds/{worldID}/terrain/chunks/{chunkX}/{chunkY}:
+    parameters:
+      - in: path
+        name: worldID
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: chunkX
+        required: true
+        schema:
+          type: integer
+          format: int32
+      - in: path
+        name: chunkY
+        required: true
+        schema:
+          type: integer
+          format: int32
+    get:
+      summary: Read a versioned terrain chunk visible to the authenticated principal
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      responses:
+        "200":
+          description: Terrain chunk and current server version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerrainChunk"
+        "400":
+          description: Invalid world ID or chunk coordinates
+        "401":
+          description: Authentication required
+        "404":
+          description: World or terrain chunk not found or not visible
+    put:
+      summary: Create or update a terrain chunk (owner, admin or active-world editor)
+      description: expected_version must be 0 when creating a chunk or the current server version when updating. Stale writes are rejected with 409. Elevations are row-major samples; negative values are valid. Water depth is not stored in this resource and must be derived from water surface elevation and the shared terrain query.
+      security:
+        - bearerAuth: []
+        - developmentUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutTerrainChunk"
+      responses:
+        "200":
+          description: Saved terrain chunk with incremented server version
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerrainChunk"
+        "400":
+          description: Invalid dimensions, spacing, elevation count or numeric value
+        "401":
+          description: Authentication required
+        "403":
+          description: Caller cannot edit terrain in this world
+        "404":
+          description: World not found
+        "409":
+          description: Terrain chunk version conflict; reload before editing
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Verified provider-signed OIDC ID token or opaque InRealm access session. Session-management endpoints accept only first-party sessions.
+    developmentUserHeader:
+      type: apiKey
+      in: header
+      name: X-InRealm-Dev-User-ID
+      description: Local development only. Never enable on a public or shared network.
+  schemas:
+    PublishScenePackage:
+      type: object
+      additionalProperties: false
+      required: [scene_id, version, name, manifest_sha256]
+      properties:
+        package_id:
+          type: string
+          format: uuid
+          description: Optional caller-generated UUID used to bind staged storage paths to the published catalog record.
+        scene_id:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9_-]{0,95}$"
+        version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 1000
+        access_policy:
+          type: string
+          enum: [world_access, entitlement]
+          default: world_access
+        manifest_url:
+          type: string
+          format: uri
+          pattern: "^https://"
+          description: Optional legacy HTTPS manifest URL; private-origin packages omit it.
+        manifest_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+    ScenePackage:
+      type: object
+      required: [id, world_id, scene_id, version, name, description, access_policy, manifest_sha256, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        world_id:
+          type: string
+          format: uuid
+        scene_id:
+          type: string
+        version:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        manifest_sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RoomAudioState:
+      type: object
+      required: [audio_url, playing, seek_ms, volume, revision, updated_at]
+      properties:
+        audio_url:
+          type: string
+          maxLength: 2048
+        playing:
+          type: boolean
+        seek_ms:
+          type: integer
+          format: int64
+          minimum: 0
+        volume:
+          type: number
+          minimum: 0
+          maximum: 1
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        updated_by_user_id:
+          type: string
+          format: uuid
+        updated_at:
+          type: string
+          format: date-time
+    PutTerrainChunk:
+      type: object
+      additionalProperties: false
+      required: [expected_version, samples_per_side, chunk_world_size, sample_spacing, elevations]
+      properties:
+        expected_version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Use 0 to create a chunk; use the latest version to update it.
+        samples_per_side:
+          type: integer
+          minimum: 2
+          maximum: 129
+        chunk_world_size:
+          type: number
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1000000
+        sample_spacing:
+          type: number
+          exclusiveMinimum: 0
+          exclusiveMaximum: 1000000
+          description: Must span exactly one chunk with samples_per_side - 1 intervals.
+        elevations:
+          type: array
+          minItems: 4
+          maxItems: 16641
+          items:
+            type: number
+            description: Terrain elevation in scene-local metres; negative values are valid.
+    TerrainChunk:
+      type: object
+      required: [world_id, chunk_x, chunk_y, samples_per_side, chunk_world_size, sample_spacing, elevations, version, updated_at]
+      properties:
+        world_id:
+          type: string
+          format: uuid
+        chunk_x:
+          type: integer
+          format: int32
+        chunk_y:
+          type: integer
+          format: int32
+        samples_per_side:
+          type: integer
+        chunk_world_size:
+          type: number
+        sample_spacing:
+          type: number
+        elevations:
+          type: array
+          items:
+            type: number
+        version:
+          type: integer
+          format: int64
+        updated_at:
+          type: string
+          format: date-time
+    CreateWorld:
+      type: object
+      additionalProperties: false
+      required: [slug, name, type]
+      properties:
+        slug:
+          type: string
+          pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          maxLength: 80
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 2000
+        type:
+          type: string
+          enum: [resident, commercial]
+        visibility:
+          type: string
+          enum: [private, public, invite_only]
+          default: private
+        template_key:
+          type: string
+    UpdateWorld:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 2000
+        visibility:
+          type: string
+          enum: [private, public, invite_only]
+        state:
+          type: string
+          enum: [draft, active, suspended, archived]
+    WorldMember:
+      type: object
+      required: [user_id, role, joined_at]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [owner, admin, editor, resident, visitor]
+        joined_at:
+          type: string
+          format: date-time
+    World:
+      type: object
+      required: [id, slug, name, description, type, visibility, state, owner_user_id, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [resident, commercial]
+        visibility:
+          type: string
+          enum: [private, public, invite_only]
+        state:
+          type: string
+          enum: [draft, active, suspended, archived]
+        owner_user_id:
+          type: string
+          format: uuid
+        template_key:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
