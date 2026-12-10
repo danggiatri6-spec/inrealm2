@@ -17,7 +17,9 @@ This document records the hardening applied to the transitional FastAPI service.
 - require_owner still uses the local single-owner API key and returns local-owner. Do not expose this FastAPI owner API as a multi-tenant public service. Use the Go platform identity and owner-scoped APIs for production tenants.
 - The in-memory rate limiter now periodically removes expired keys and caps its key cardinality, but it is still process-local. It is not a production multi-worker rate limiter; use a shared store or the Go platform limiter before scaling this service horizontally.
 - Expired ticket/grant rows and unreferenced content-addressed files still need a scheduled retention/garbage-collection job.
-- Local filesystem delivery remains the compatibility implementation. Object-store presigned delivery is a separate deployment step.
+- Local filesystem delivery remains the compatibility implementation. Object-store presigned delivery and the Viewer SHA-256 disk cache are separate, unimplemented steps.
+- RegionBinding.enabled can be changed through the owner API, but it is not yet connected to Stripe or another billing provider. No payment webhook currently changes binding state automatically.
+- The legacy browser preview shell and its ticket routes remain in the repository for compatibility; this work does not remove them or add new browser-side 3D features.
 - Scene Pack spatial/environment values are creator-side fields. A publisher adapter must map them into the private Scene Origin Manifest v2 contract before the Go Scene Origin can consume them.
 - CORS is not an authentication mechanism. Do not enable cookie credentials while wildcard origins are configured.
 
