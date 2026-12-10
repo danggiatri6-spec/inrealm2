@@ -34,16 +34,26 @@ def region_presence(
     # Rate limit per gateway + avatar
     check_rate(f"presence:{gateway.id}:{body.avatar_id}")
 
-    binding = (
+    candidates = (
         db.query(RegionBinding)
         .filter(
             RegionBinding.gateway_id == gateway.id,
             RegionBinding.enabled.is_(True),
-            RegionBinding.region_name == normalize_region_name(body.region_name),
-            RegionBinding.region_corner == normalize_region_corner(body.region_corner),
         )
         .order_by(RegionBinding.id.desc())
-        .first()
+        .all()
+    )
+    requested_name = normalize_region_name(body.region_name)
+    requested_corner = normalize_region_corner(body.region_corner)
+    # Normalize in Python so bindings created before this fix remain compatible.
+    binding = next(
+        (
+            candidate
+            for candidate in candidates
+            if normalize_region_name(candidate.region_name) == requested_name
+            and normalize_region_corner(candidate.region_corner) == requested_corner
+        ),
+        None,
     )
     if not binding:
         raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")

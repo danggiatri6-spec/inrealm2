@@ -52,7 +52,7 @@ def api(tmp_path, monkeypatch):
         engine.dispose()
 
 
-def _seed_region(TestingSession, *, region_name="test region", region_corner="<256,512,0>"):
+def _seed_region(TestingSession, *, region_name="Test Region", region_corner="< 256, 512, 0 >"):
     raw_gateway_token = "gateway-test-secret"
     with TestingSession() as db:
         db.add(
