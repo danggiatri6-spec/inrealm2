@@ -45,7 +45,7 @@ jobs:
           cache: true
           cache-dependency-path: platform-go/go.sum
       - name: Check Go formatting
-        run: gofmt -w ./cmd ./internal
+        run: test -z "$(gofmt -l ./cmd ./internal)"
       - name: Verify module files
         run: go mod tidy -diff
       - name: Unit and PostgreSQL integration tests
