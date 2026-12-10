@@ -70,7 +70,7 @@ func TestPostgresMigrations(t *testing.T) {
 	for _, table := range []string{
 		"users", "worlds", "world_memberships", "authorization_grants",
 		"device_authorizations", "device_authorization_attempt_limits",
-		"world_scene_packages", "schema_migrations",
+		"world_scene_packages", "sl_gateway_credentials", "sl_region_bindings",\n\t\t"sl_handoff_tickets", "sl_gateway_audit_events", "schema_migrations",
 	} {
 		var exists bool
 		err := db.QueryRowContext(ctx,
