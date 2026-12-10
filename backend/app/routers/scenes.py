@@ -5,7 +5,7 @@ import json
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -167,6 +167,7 @@ def duplicate_scene(
 def upload_asset(
     scene_id: str,
     asset_path: str,
+    request: Request,
     owner_id: Annotated[str, Depends(require_owner)],
     db: Session = Depends(get_db),
     file: UploadFile = File(...),
@@ -177,6 +178,9 @@ def upload_asset(
     # Basic path hygiene (full validation happens at revision time via scene_pack)
     if ".." in asset_path or asset_path.startswith("/") or "\\" in asset_path:
         raise HTTPException(status_code=400, detail="Invalid asset path")
+    declared_length = request.headers.get("content-length")
+    if declared_length and declared_length.isdigit() and int(declared_length) > storage.MAX_ASSET_BYTES + 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Asset exceeds configured size limit")
     try:
         digest, size_bytes = storage.put_stream(file.file)
     except ValueError as exc:
