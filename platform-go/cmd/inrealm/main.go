@@ -57,6 +57,7 @@ func main() {
 	oidcRedirectURL := os.Getenv("INREALM_OIDC_REDIRECT_URL")
 	deviceClientID := strings.TrimSpace(os.Getenv("INREALM_DEVICE_CLIENT_ID"))
 	publicBaseURL := strings.TrimSpace(os.Getenv("INREALM_PUBLIC_BASE_URL"))
+	sceneOriginBaseURL := strings.TrimSpace(os.Getenv("INREALM_SCENE_ORIGIN_BASE_URL"))
 	devAuth := os.Getenv("INREALM_DEV_AUTH") == "true"
 	if err := validateDeviceAuthorizationConfig(deviceClientID, publicBaseURL, oidcIssuer, oidcClientID, oidcClientSecret, oidcRedirectURL); err != nil { log.Fatal(err) }
 	if (strings.TrimSpace(oidcClientSecret) == "") != (strings.TrimSpace(oidcRedirectURL) == "") {
@@ -193,6 +194,7 @@ func main() {
 		}
 		world.SceneDownloadGrantHandler{Worlds: store, Packages: store, Signer: sceneGrantSigner}.Register(mux, auth)
 		slgateway.HandoffHandler{Store: slgateway.Store{DB: db}, Packages: store, Signer: sceneGrantSigner, PublicBaseURL: publicBaseURL}.Register(mux)
+		slgateway.ViewerSceneHandler{Store: slgateway.Store{DB: db}, Packages: store, Signer: sceneGrantSigner, SceneOriginBaseURL: sceneOriginBaseURL}.Register(mux, auth)
 		world.RuntimeHandler{Store: store, Audio: store, Hub: runtimeHub, Fanout: runtimeFanout}.Register(mux, auth)
 		world.EntityHandler{Store: store, Hub: runtimeHub}.Register(mux, auth)
 		if quarantineRoot := strings.TrimSpace(os.Getenv("INREALM_SCENE_QUARANTINE_ROOT")); quarantineRoot != "" {
