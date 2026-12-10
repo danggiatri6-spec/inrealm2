@@ -53,8 +53,8 @@ func (s Store) IssueHandoff(ctx context.Context,gateway ResolvedGateway,b Bindin
 		JOIN worlds w ON w.id=b.world_id AND w.owner_user_id=g.owner_user_id
 		JOIN world_scene_packages p ON p.id=b.scene_package_id AND p.world_id=w.id
 		WHERE g.id=$2 AND b.id=$3 AND b.enabled=TRUE AND g.revoked_at IS NULL
-		  AND w.lifecycle_state='active' AND p.status='published'
-	`,digestToken(raw),gateway.ID,b.ID,avatarID,int64(ttl.Seconds()))
+		  AND g.token_hash=$6 AND w.lifecycle_state='active' AND p.status='published'
+	`,digestToken(raw),gateway.ID,b.ID,avatarID,int64(ttl.Seconds()),gateway.TokenHash)
 	if err!=nil{return "",fmt.Errorf("issue SL handoff ticket: %w",err)}
 	n,err:=result.RowsAffected();if err!=nil{return "",err};if n!=1{return "",ErrNotFound}
 	_,err=s.DB.ExecContext(ctx,`
