@@ -71,7 +71,7 @@ func TestPostgresMigrations(t *testing.T) {
 		"users", "worlds", "world_memberships", "authorization_grants",
 		"device_authorizations", "device_authorization_attempt_limits",
 		"world_scene_packages", "sl_gateway_credentials", "sl_region_bindings",
-		"sl_handoff_tickets", "sl_gateway_audit_events", "schema_migrations",
+		"sl_handoff_tickets", "sl_gateway_audit_events", "sl_gateway_rate_limits", "schema_migrations",
 	} {
 		var exists bool
 		err := db.QueryRowContext(ctx,
