@@ -20,6 +20,7 @@ import (
 	"github.com/danggiatri6-spec/inrealm/internal/identity"
 	"github.com/danggiatri6-spec/inrealm/internal/platform"
 	"github.com/danggiatri6-spec/inrealm/internal/scenedelivery"
+	"github.com/danggiatri6-spec/inrealm/internal/slgateway"
 	"github.com/danggiatri6-spec/inrealm/internal/terrain"
 	"github.com/danggiatri6-spec/inrealm/internal/world"
 )
@@ -179,6 +180,7 @@ func main() {
 		terrain.Handler{Store: terrain.SQLStore{DB: db}, Replicator: world.TerrainReplication{DB: db, Hub: runtimeHub}}.Register(mux, auth)
 		world.MembersHandler{Store: store}.Register(mux, auth)
 		world.ScenePackagesHandler{Worlds: store, Packages: store}.Register(mux, auth)
+		slgateway.Handler{Store: slgateway.Store{DB: db}}.Register(mux, auth)
 
 		var sceneGrantSigner *world.SceneGrantSigner
 		if signingKey := strings.TrimSpace(os.Getenv("INREALM_SCENE_GRANT_SIGNING_KEY")); signingKey != "" {
