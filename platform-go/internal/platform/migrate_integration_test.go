@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,8 +37,40 @@ func TestPostgresMigrations(t *testing.T) {
 		t.Fatalf("reapply migrations: %v", err)
 	}
 
+	entries, err := migrationFiles.ReadDir("migrations")
+	if err != nil {
+		t.Fatalf("read embedded migrations: %v", err)
+	}
+	expectedVersions := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
+			expectedVersions = append(expectedVersions, entry.Name())
+		}
+	}
+	for _, version := range expectedVersions {
+		var exists bool
+		if err := db.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", version,
+		).Scan(&exists); err != nil {
+			t.Fatalf("check migration ledger entry %s: %v", version, err)
+		}
+		if !exists {
+			t.Errorf("migration %q was not recorded", version)
+		}
+	}
+
+	var appliedCount int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM schema_migrations").Scan(&appliedCount); err != nil {
+		t.Fatalf("count migration ledger entries: %v", err)
+	}
+	if appliedCount != len(expectedVersions) {
+		t.Errorf("migration ledger has %d entries; want %d", appliedCount, len(expectedVersions))
+	}
+
 	for _, table := range []string{
-		"users", "worlds", "world_memberships", "authorization_grants", "schema_migrations",
+		"users", "worlds", "world_memberships", "authorization_grants",
+		"device_authorizations", "device_authorization_attempt_limits",
+		"world_scene_packages", "schema_migrations",
 	} {
 		var exists bool
 		err := db.QueryRowContext(ctx,
