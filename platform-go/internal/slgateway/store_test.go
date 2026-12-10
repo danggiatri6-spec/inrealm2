@@ -1,6 +1,8 @@
 package slgateway
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -28,6 +30,11 @@ func TestPublicPreviewURLRequiresHTTPS(t *testing.T) {
 	} {
 		if got:=validPublicPreviewURL(tc.url);got!=tc.want {t.Errorf("validPublicPreviewURL(%q)=%v, want %v",tc.url,got,tc.want)}
 	}
+}
+
+func TestCreateGatewayRejectsInvalidSLPrimOwnerUUID(t *testing.T) {
+	_,err:=(Store{}).CreateGateway(context.Background(),"11111111-1111-4111-8111-111111111111","test","not-a-uuid")
+	if !errors.Is(err,ErrInvalid){t.Fatalf("invalid SL owner error=%v, want ErrInvalid",err)}
 }
 
 func TestGatewayTokenLengthGuard(t *testing.T) {
