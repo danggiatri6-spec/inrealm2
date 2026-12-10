@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS sl_gateway_credentials (
     sl_owner_id TEXT CHECK (sl_owner_id IS NULL OR length(sl_owner_id) <= 64),
     revoked_at TIMESTAMPTZ,
     rotated_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT sl_gateway_credentials_id_owner_unique UNIQUE (id, owner_user_id)
 );
 CREATE INDEX IF NOT EXISTS sl_gateway_credentials_owner_idx
     ON sl_gateway_credentials(owner_user_id, created_at DESC);
@@ -31,6 +32,13 @@ CREATE TABLE IF NOT EXISTS sl_region_bindings (
         REFERENCES sl_gateway_credentials(id, owner_user_id)
         DEFERRABLE INITIALLY IMMEDIATE
 );
+-- Enforce that a binding's package belongs to its World and its owner matches the gateway owner.
+CREATE UNIQUE INDEX IF NOT EXISTS world_scene_packages_id_world_unique
+    ON world_scene_packages(id, world_id);
+ALTER TABLE sl_region_bindings
+    ADD CONSTRAINT sl_region_binding_package_world_fk
+    FOREIGN KEY (scene_package_id, world_id)
+    REFERENCES world_scene_packages(id, world_id) ON DELETE RESTRICT;
 -- A gateway must resolve at most one enabled binding for a given region corner.
 CREATE UNIQUE INDEX IF NOT EXISTS sl_region_bindings_active_region_idx
     ON sl_region_bindings(gateway_id, region_corner)
