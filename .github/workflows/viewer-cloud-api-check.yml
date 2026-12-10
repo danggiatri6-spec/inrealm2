@@ -30,6 +30,8 @@ jobs:
           assert "cloudApiOrigin" in html
           assert "fetch(endpoint.toString()" in html
           assert "fetch(`/api/v1/preview/" not in html
+          assert "url.origin !== cloudApiOrigin" in html
+          assert "/api/v1/delivery/assets/" in html
 
           match = re.search(r'<script type="module">(.*?)</script>', html, re.S)
           if not match:
