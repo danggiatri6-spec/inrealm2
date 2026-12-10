@@ -84,6 +84,7 @@ func TestPostgresMigrations(t *testing.T) {
 		if !exists {
 			t.Errorf("expected table %q to exist after migration", table)
 		}
+	}
 
 	for _, constraint := range []string{
 		"sl_region_binding_owner_gateway_fk",
@@ -117,6 +118,5 @@ func TestPostgresMigrations(t *testing.T) {
 		if !exists {
 			t.Errorf("expected index %q to exist after migration", index)
 		}
-	}
 	}
 }
