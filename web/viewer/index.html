@@ -141,7 +141,20 @@
 
     function assetUrl(assets, path) {
       const a = assets.find(x => x.path === path);
-      return a ? a.url : null;
+      if (!a) return null;
+      // Asset grants must remain on the configured Cloud origin. Do not let
+      // a malformed API response redirect the Viewer to an unrelated host.
+      const url = new URL(a.url, cloudApiOrigin);
+      if (url.origin !== cloudApiOrigin) {
+        throw new Error('Cloud returned an asset URL outside the configured API origin.');
+      }
+      if (!url.pathname.startsWith('/api/v1/delivery/assets/')) {
+        throw new Error('Cloud returned an invalid asset-grant URL.');
+      }
+      if (url.search || url.hash || url.username || url.password) {
+        throw new Error('Cloud returned an asset URL with unexpected URL components.');
+      }
+      return url.toString();
     }
 
     async function applyEnvironment(manifest, assets) {
