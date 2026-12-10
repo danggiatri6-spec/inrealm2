@@ -180,16 +180,16 @@ type PresenceResult struct {
 	URL string `json:"url"`
 }
 
-type ResolvedGateway struct { ID, OwnerID, SLOwnerID string }
+type ResolvedGateway struct { ID, OwnerID, SLOwnerID, TokenHash string }
 
 func (s Store) ResolveGatewayToken(ctx context.Context, raw string) (ResolvedGateway,error) {
 	if len(raw)<32 || len(raw)>128{return ResolvedGateway{},ErrUnauthenticated}
 	var g ResolvedGateway
 	err:=s.DB.QueryRowContext(ctx,`
-		SELECT id::text,owner_user_id::text,COALESCE(sl_owner_id,'')
+		SELECT id::text,owner_user_id::text,COALESCE(sl_owner_id,''),token_hash
 		FROM sl_gateway_credentials
 		WHERE token_hash=$1 AND revoked_at IS NULL
-	`,digestToken(raw)).Scan(&g.ID,&g.OwnerID,&g.SLOwnerID)
+	`,digestToken(raw)).Scan(&g.ID,&g.OwnerID,&g.SLOwnerID,&g.TokenHash)
 	if errors.Is(err,sql.ErrNoRows){return ResolvedGateway{},ErrUnauthenticated}
 	if err!=nil{return ResolvedGateway{},fmt.Errorf("resolve SL gateway token: %w",err)}
 	return g,nil
