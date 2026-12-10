@@ -74,6 +74,8 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 	})
 	if err!=nil{t.Fatalf("resolve exact region binding: %v",err)}
 	if matched.ID!=binding.ID{t.Fatalf("resolved binding %q, want %q",matched.ID,binding.ID)}
+	if _,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{RegionName:"Test Region",RegionCorner:"<256,512,0>",GatewayOwnerID:"99999999-9999-4999-8999-999999999999",AvatarID:"22222222-2222-4222-8222-222222222222"});!errors.Is(err,ErrUnauthenticated){t.Fatalf("mismatched configured SL owner error=%v, want ErrUnauthenticated",err)}
+	if _,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{RegionName:"Unbound Region",RegionCorner:"<999,999,0>",GatewayOwnerID:"11111111-1111-4111-8111-111111111111",AvatarID:"22222222-2222-4222-8222-222222222222"});!errors.Is(err,ErrNotFound){t.Fatalf("unbound region error=%v, want ErrNotFound",err)}
 	second,err:=store.CreateBinding(ctx,userID,Binding{GatewayID:created.ID,WorldID:worldID,ScenePackageID:packageID,RegionName:"Second Region",RegionCorner:"<512, 512, 0>",Enabled:true})
 	if err!=nil{t.Fatalf("create second region binding: %v",err)}
 	secondMatch,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{RegionName:"Second Region",RegionCorner:"<512,512,0>",GatewayOwnerID:"11111111-1111-4111-8111-111111111111",AvatarID:"22222222-2222-4222-8222-222222222222"})
