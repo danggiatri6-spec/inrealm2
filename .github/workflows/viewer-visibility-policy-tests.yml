@@ -1,0 +1,28 @@
+name: Viewer visibility policy tests
+
+on:
+  pull_request:
+    paths:
+      - "integrations/secondlife/viewer/inrealm_visibility_policy.*"
+      - "tests/viewer_visibility/**"
+      - ".github/workflows/viewer-visibility-policy-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/secondlife/viewer/inrealm_visibility_policy.*"
+      - "tests/viewer_visibility/**"
+      - ".github/workflows/viewer-visibility-policy-tests.yml"
+
+jobs:
+  viewer-visibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile visibility policy regression test
+        run: |
+          g++ -std=c++14 -Wall -Wextra -Werror -I integrations/secondlife/viewer \
+            integrations/secondlife/viewer/inrealm_visibility_policy.cpp \
+            tests/viewer_visibility/test_inrealm_visibility_policy.cpp \
+            -o /tmp/inrealm-visibility-test
+      - name: Run visibility policy regression test
+        run: /tmp/inrealm-visibility-test
