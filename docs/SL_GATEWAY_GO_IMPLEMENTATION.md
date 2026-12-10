@@ -53,7 +53,7 @@ Success response:
 }
 ```
 
-The browser preview page is expected to call `GET /api/v1/preview/<opaque-ticket>` once. The ticket is stored only as a SHA-256 digest, expires after two minutes, and is consumed atomically. Concurrent or repeated redemption fails. Redemption rechecks Gateway revocation, binding enablement, World lifecycle, package publication, and immutable package identity/hash.
+The browser preview page is expected to call `GET /api/v1/preview/<opaque-ticket>` once. The ticket is stored only as a SHA-256 digest, expires after two minutes, and is consumed atomically. Concurrent or repeated redemption fails. Redemption rechecks Gateway revocation, the exact Gateway token generation used to issue the ticket, binding enablement, World ownership/lifecycle, package publication, and immutable package identity/hash. Rotating the Gateway credential invalidates all outstanding tickets issued under the previous token.
 
 The bootstrap returns the external SL avatar UUID as a display/handoff reference, the package identity, and a five-minute Ed25519-signed `scene-package:read` download grant. The grant subject is the authenticated Gateway owner, not the SL avatar. It is restricted to the exact World, package, version, and manifest hash and is recorded in the existing revocable grant registry. It does not create an InRealm account or provide editing/membership privileges.
 
@@ -62,7 +62,7 @@ The bootstrap returns the external SL avatar UUID as a display/handoff reference
 - Gateway raw tokens and preview ticket values are never stored; only SHA-256 digests are stored.
 - Gateway rate limiting uses one PostgreSQL row per Gateway (bounded key cardinality): 60 presence requests per rolling one-minute window.
 - Region binding uniqueness is enforced by a partial unique index for enabled Gateway + region-corner pairs.
-- Foreign keys bind region records to the Gateway owner and the package's World; handoff tickets are constrained to the same Gateway, owner, binding, World, and package.
+- Foreign keys bind region records to the Gateway owner and World owner, as well as the package's World; handoff tickets are constrained to the same Gateway, credential generation, owner, binding, World, and package.
 - Audit records are written for handoff issuance and successful redemption.
 
 ## Required deployment configuration
