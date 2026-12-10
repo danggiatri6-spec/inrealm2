@@ -206,3 +206,99 @@ def test_cors_does_not_enable_credentials_or_wildcard_origins(api):
     )
     assert "access-control-allow-credentials" not in response.headers
     assert response.headers.get("access-control-allow-origin") != "*"
+
+
+
+def test_binding_can_be_disabled_updated_and_deleted(api):
+    client, TestingSession = api
+    token = _seed_region(TestingSession)
+    with TestingSession() as db:
+        binding = db.query(RegionBinding).one()
+        binding_id = binding.id
+
+    headers = {"X-API-Key": "dev-owner-key-change-me"}
+    disabled = client.patch(
+        f"/api/v1/bindings/{binding_id}",
+        headers=headers,
+        json={"enabled": False},
+    )
+    assert disabled.status_code == 200
+    assert disabled.json()["enabled"] is False
+
+    presence = client.post(
+        "/api/v1/sl/region-presence",
+        headers={"X-InRealm-Gateway": token},
+        json={
+            "region_name": "Test Region",
+            "region_corner": "<256,512,0>",
+            "gateway_owner_id": "local-owner",
+            "avatar_id": "00000000-0000-0000-0000-000000000001",
+        },
+    )
+    assert presence.status_code == 404
+
+    enabled = client.patch(
+        f"/api/v1/bindings/{binding_id}",
+        headers=headers,
+        json={"enabled": True, "region_name": " Updated Region "},
+    )
+    assert enabled.status_code == 200
+    assert enabled.json()["region_name"] == "updated region"
+
+    deleted = client.delete(f"/api/v1/bindings/{binding_id}", headers=headers)
+    assert deleted.status_code == 204
+    missing = client.patch(
+        f"/api/v1/bindings/{binding_id}",
+        headers=headers,
+        json={"enabled": False},
+    )
+    assert missing.status_code == 404
+
+
+def test_duplicate_exact_region_bindings_return_conflict(api):
+    client, TestingSession = api
+    token = _seed_region(TestingSession)
+    with TestingSession() as db:
+        db.add(
+            RegionBinding(
+                gateway_id="gw_test",
+                scene_id="scene_test",
+                region_name="test region",
+                region_corner="<256,512,0>",
+                enabled=True,
+            )
+        )
+        db.commit()
+
+    response = client.post(
+        "/api/v1/sl/region-presence",
+        headers={"X-InRealm-Gateway": token},
+        json={
+            "region_name": "Test Region",
+            "region_corner": "<256,512,0>",
+            "gateway_owner_id": "local-owner",
+            "avatar_id": "00000000-0000-0000-0000-000000000001",
+        },
+    )
+    assert response.status_code == 409
+
+
+def test_oversized_upload_is_rejected_and_temp_file_is_removed(api, monkeypatch):
+    client, TestingSession = api
+    with TestingSession() as db:
+        db.add(Scene(id="scene_limit", owner_id="local-owner", title="Limit Scene"))
+        db.commit()
+
+    original_put_stream = storage.put_stream
+    monkeypatch.setattr(
+        storage,
+        "put_stream",
+        lambda source: original_put_stream(source, max_bytes=4),
+    )
+    response = client.put(
+        "/api/v1/scenes/scene_limit/assets/models/large.bin",
+        headers={"X-API-Key": "dev-owner-key-change-me"},
+        files={"file": ("large.bin", b"12345", "application/octet-stream")},
+    )
+    assert response.status_code == 413
+    assert not list((storage.STORAGE_DIR).glob(".upload-*"))

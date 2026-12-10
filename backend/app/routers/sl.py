@@ -46,15 +46,14 @@ def region_presence(
     requested_name = normalize_region_name(body.region_name)
     requested_corner = normalize_region_corner(body.region_corner)
     # Normalize in Python so bindings created before this fix remain compatible.
-    binding = next(
-        (
-            candidate
-            for candidate in candidates
-            if normalize_region_name(candidate.region_name) == requested_name
-            and normalize_region_corner(candidate.region_corner) == requested_corner
-        ),
-        None,
-    )
+    matching = [
+        candidate for candidate in candidates
+        if normalize_region_name(candidate.region_name) == requested_name
+        and normalize_region_corner(candidate.region_corner) == requested_corner
+    ]
+    if len(matching) > 1:
+        raise HTTPException(status_code=409, detail="Multiple enabled Scene mappings exist for this SL region")
+    binding = matching[0] if matching else None
     if not binding:
         raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")
 

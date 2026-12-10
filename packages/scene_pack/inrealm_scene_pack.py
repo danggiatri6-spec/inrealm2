@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import stat
 import struct
 import zipfile
@@ -37,10 +38,18 @@ def _asset_path(value: Any, *, model: bool = False) -> str:
     return value
 
 
+def _is_finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
+
+
 def _number_array(value: Any, length: int, label: str) -> None:
-    if (not isinstance(value, list) or len(value) != length
-            or any(isinstance(n, bool) or not isinstance(n, (int, float)) for n in value)):
-        raise ScenePackError(f"{label} must contain exactly {length} numbers")
+    if not isinstance(value, list) or len(value) != length or any(not _is_finite_number(n) for n in value):
+        raise ScenePackError(f"{label} must contain exactly {length} finite numbers")
 
 
 def validate_manifest(manifest: Any) -> set[str]:
@@ -72,7 +81,7 @@ def validate_manifest(manifest: Any) -> set[str]:
         raise ScenePackError("scene.sourceSceneId must be a string")
 
     content = manifest.get("content")
-    if not isinstance(content, dict) or set(content) - {"environment", "models", "thumbnail"}:
+    if not isinstance(content, dict) or set(content) - {"environment", "models", "thumbnail", "spatial", "water", "weather"}:
         raise ScenePackError("content must be an object with supported fields only")
     if "environment" not in content and "models" not in content:
         raise ScenePackError("content must define an environment or models")
@@ -90,9 +99,9 @@ def validate_manifest(manifest: Any) -> set[str]:
         refs.add(image)
         rotation = env.get("rotationDegrees", 0)
         exposure = env.get("exposure", 1)
-        if isinstance(rotation, bool) or not isinstance(rotation, (int, float)) or not -360000 <= rotation <= 360000:
+        if not _is_finite_number(rotation) or not -360000 <= rotation <= 360000:
             raise ScenePackError("environment.rotationDegrees is out of range")
-        if isinstance(exposure, bool) or not isinstance(exposure, (int, float)) or not 0 < exposure <= 64:
+        if not _is_finite_number(exposure) or not 0 < exposure <= 64:
             raise ScenePackError("environment.exposure must be greater than 0 and at most 64")
 
     if "models" in content:
@@ -117,6 +126,48 @@ def validate_manifest(manifest: Any) -> set[str]:
                 _number_array(model["rotation"], 4, "model.rotation")
             if "scale" in model:
                 _number_array(model["scale"], 3, "model.scale")
+
+    if "spatial" in content:
+        spatial = content["spatial"]
+        if not isinstance(spatial, dict) or set(spatial) != {
+            "coordinateSystem", "regionSizeM", "regionOffsetM", "rotationDegrees", "waterHeightM"
+        }:
+            raise ScenePackError("content.spatial must contain the complete supported SL alignment fields")
+        if spatial.get("coordinateSystem") != "sl_region_z_up":
+            raise ScenePackError("spatial.coordinateSystem must be sl_region_z_up")
+        _number_array(spatial.get("regionSizeM"), 2, "spatial.regionSizeM")
+        if any(value <= 0 or value > 4096 for value in spatial["regionSizeM"]):
+            raise ScenePackError("spatial.regionSizeM values must be in (0, 4096]")
+        _number_array(spatial.get("regionOffsetM"), 3, "spatial.regionOffsetM")
+        if any(abs(value) > 1000000 for value in spatial["regionOffsetM"]):
+            raise ScenePackError("spatial.regionOffsetM values must be within +/-1000000 metres")
+        rotation = spatial["rotationDegrees"]
+        water_height = spatial["waterHeightM"]
+        if not _is_finite_number(rotation) or abs(rotation) > 360000:
+            raise ScenePackError("spatial.rotationDegrees must be finite and within +/-360000 degrees")
+        if not _is_finite_number(water_height) or abs(water_height) > 100000:
+            raise ScenePackError("spatial.waterHeightM must be finite and within +/-100000 metres")
+
+    if "water" in content:
+        water = content["water"]
+        if not isinstance(water, dict) or set(water) != {"waveAmplitudeM", "waveSpeedMps"}:
+            raise ScenePackError("content.water must contain waveAmplitudeM and waveSpeedMps")
+        amplitude, speed = water["waveAmplitudeM"], water["waveSpeedMps"]
+        if not _is_finite_number(amplitude) or not 0 <= amplitude <= 100:
+            raise ScenePackError("water.waveAmplitudeM must be in [0, 100]")
+        if not _is_finite_number(speed) or not 0 <= speed <= 1000:
+            raise ScenePackError("water.waveSpeedMps must be in [0, 1000]")
+
+    if "weather" in content:
+        weather = content["weather"]
+        if not isinstance(weather, dict) or set(weather) != {"wetness", "fogColor"}:
+            raise ScenePackError("content.weather must contain wetness and fogColor")
+        wetness = weather["wetness"]
+        if not _is_finite_number(wetness) or not 0 <= wetness <= 1:
+            raise ScenePackError("weather.wetness must be in [0, 1]")
+        _number_array(weather["fogColor"], 3, "weather.fogColor")
+        if any(value < 0 or value > 1 for value in weather["fogColor"]):
+            raise ScenePackError("weather.fogColor RGB values must be in [0, 1]")
 
     if "thumbnail" in content:
         thumbnail = _asset_path(content["thumbnail"])

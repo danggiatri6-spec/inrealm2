@@ -1,0 +1,26 @@
+# Legacy FastAPI hardening and migration boundary
+
+This document records the hardening applied to the transitional FastAPI service. The Go platform remains the target authoritative backend; these changes keep the existing Scene Pack authoring and compatibility routes safe during migration.
+
+## Applied protections
+
+- Asset upload reads the spooled multipart file in bounded 1 MiB chunks, computes SHA-256 incrementally, enforces the configured asset limit while reading, and atomically places the completed digest file in content-addressed storage.
+- Asset delivery uses FileResponse over the content-addressed file path. The API no longer reads the entire object into Python memory before responding. SHA-256 and asset-path response headers remain present.
+- Preview tickets are consumed through a conditional database update requiring redeemed=false and a non-expired ticket. A second redemption is rejected. Grant creation and ticket consumption are committed in one transaction.
+- SL presence resolves a binding using normalized region name and region corner, in addition to the gateway ID. Ambiguous multiple active mappings return 409 rather than silently choosing the newest one.
+- Wildcard CORS remains suitable only for this header-token API and no longer enables credentialed browser requests.
+- Owner-scoped binding update/disable and delete routes are available at PATCH and DELETE /api/v1/bindings/{binding_id}.
+- Scene Pack v1 now accepts optional content.spatial, content.water, and content.weather settings while retaining the original panorama/model fields.
+
+## Deployment limitations that remain
+
+- require_owner still uses the local single-owner API key and returns local-owner. Do not expose this FastAPI owner API as a multi-tenant public service. Use the Go platform identity and owner-scoped APIs for production tenants.
+- The in-memory rate limiter is still process-local. It is not a production multi-worker rate limiter; use a shared store or the Go platform limiter before scaling this service horizontally.
+- Expired ticket/grant rows and unreferenced content-addressed files still need a scheduled retention/garbage-collection job.
+- Local filesystem delivery remains the compatibility implementation. Object-store presigned delivery is a separate deployment step.
+- Scene Pack spatial/environment values are creator-side fields. A publisher adapter must map them into the private Scene Origin Manifest v2 contract before the Go Scene Origin can consume them.
+- CORS is not an authentication mechanism. Do not enable cookie credentials while wildcard origins are configured.
+
+## Regression coverage
+
+tests/backend/test_api.py exercises the API through FastAPI TestClient with an isolated in-memory SQLite database and temporary asset directory. It covers region scoping, single-use preview tickets, SHA-256 delivery headers, binding disable/delete, oversized upload rejection, and wildcard CORS without credentials.

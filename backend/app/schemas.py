@@ -74,6 +74,13 @@ class BindingCreate(BaseModel):
     enabled: bool = True
 
 
+class BindingUpdate(BaseModel):
+    scene_id: str | None = None
+    region_name: str | None = Field(default=None, max_length=128)
+    region_corner: str | None = Field(default=None, max_length=128)
+    enabled: bool | None = None
+
+
 class BindingOut(BaseModel):
     id: int
     gateway_id: str

@@ -141,6 +141,97 @@
         },
         "thumbnail": {
           "$ref": "#/$defs/thumbnailPath"
+        },
+        "spatial": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "coordinateSystem",
+            "regionSizeM",
+            "regionOffsetM",
+            "rotationDegrees",
+            "waterHeightM"
+          ],
+          "properties": {
+            "coordinateSystem": {
+              "const": "sl_region_z_up"
+            },
+            "regionSizeM": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 4096
+              }
+            },
+            "regionOffsetM": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              }
+            },
+            "rotationDegrees": {
+              "type": "number",
+              "minimum": -360000,
+              "maximum": 360000
+            },
+            "waterHeightM": {
+              "type": "number",
+              "minimum": -100000,
+              "maximum": 100000
+            }
+          }
+        },
+        "water": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "waveAmplitudeM",
+            "waveSpeedMps"
+          ],
+          "properties": {
+            "waveAmplitudeM": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "waveSpeedMps": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          }
+        },
+        "weather": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "wetness",
+            "fogColor"
+          ],
+          "properties": {
+            "wetness": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "fogColor": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
         }
       },
       "anyOf": [
