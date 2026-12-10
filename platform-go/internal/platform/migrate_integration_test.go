@@ -84,5 +84,39 @@ func TestPostgresMigrations(t *testing.T) {
 		if !exists {
 			t.Errorf("expected table %q to exist after migration", table)
 		}
+
+	for _, constraint := range []string{
+		"sl_region_binding_owner_gateway_fk",
+		"sl_region_binding_package_world_fk",
+		"sl_handoff_gateway_owner_fk",
+		"sl_handoff_binding_scope_fk",
+		"sl_handoff_package_world_fk",
+	} {
+		var exists bool
+		if err := db.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = $1)",
+			constraint,
+		).Scan(&exists); err != nil {
+			t.Fatalf("check constraint %s: %v", constraint, err)
+		}
+		if !exists {
+			t.Errorf("expected constraint %q to exist after migration", constraint)
+		}
+	}
+	for _, index := range []string{
+		"sl_region_bindings_active_region_idx",
+		"world_scene_packages_id_world_unique",
+	} {
+		var exists bool
+		if err := db.QueryRowContext(ctx,
+			"SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1)",
+			index,
+		).Scan(&exists); err != nil {
+			t.Fatalf("check index %s: %v", index, err)
+		}
+		if !exists {
+			t.Errorf("expected index %q to exist after migration", index)
+		}
+	}
 	}
 }
