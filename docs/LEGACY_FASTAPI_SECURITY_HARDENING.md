@@ -23,4 +23,9 @@ This document records the hardening applied to the transitional FastAPI service.
 
 ## Regression coverage
 
-backend/tests/test_api_regressions.py exercises the API through FastAPI TestClient with an isolated in-memory SQLite database and temporary asset directory. It covers region scoping, single-use preview tickets, SHA-256 delivery headers, binding disable/delete, oversized upload rejection, and wildcard CORS without credentials.
+backend/tests/test_api_regressions.py exercises the API through FastAPI TestClient with an isolated in-memory SQLite database and temporary asset directory. It covers region scoping (including legacy whitespace and decimal-vector normalization), duplicate binding conflicts, single-use preview tickets, SHA-256 delivery headers, binding disable/delete, oversized upload rejection, and the explicit CORS allowlist.
+
+
+## Scene Pack to Scene Origin compatibility
+
+The new Scene Pack v1 spatial and shader fields are validated and stored by the FastAPI authoring API. They are not yet a direct Scene Origin v2 publish payload: Scene Pack supports multiple model GLBs plus an optional panorama, while the current private Origin manifest requires one scene_file. The publisher must bundle/convert those assets or the Origin contract must be extended before the Viewer can receive these settings from a published Scene Pack.
