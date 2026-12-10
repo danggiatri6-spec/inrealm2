@@ -3,10 +3,10 @@
 // LSL cannot silently open a web page. llLoadURL displays a viewer confirmation dialog.
 //
 // Configure before use:
-//   API_URL        – backend region-presence endpoint
+//   API_URL        – public HTTPS Go backend region-presence endpoint
 //   GATEWAY_TOKEN  – unique revocable token from POST /api/v1/gateways (one-time reveal)
 
-string API_URL = "http://127.0.0.1:8000/api/v1/sl/region-presence";
+string API_URL = "https://YOUR_INREALM_HOST/api/v1/sl/region-presence";
 string GATEWAY_TOKEN = "REPLACE_WITH_UNIQUE_REVOCABLE_GATEWAY_TOKEN";
 
 integer POLL_SECONDS = 5;
