@@ -24,6 +24,10 @@ struct PresentationDescriptor
     std::string region_id;
     std::string parcel_id;
     std::string panorama_asset_uri;
+    std::string panorama_local_cache_path;
+    std::string panorama_asset_sha256;
+    std::string binding_revision;
+    std::string scene_revision;
     float panorama_rotation_degrees = 0.0f;
     float exposure = 1.0f;
     bool hide_sl_world_objects = true;

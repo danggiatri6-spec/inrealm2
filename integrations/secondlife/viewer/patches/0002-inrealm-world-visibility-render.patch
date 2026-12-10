@@ -1,0 +1,69 @@
+diff --git a/indra/newview/pipeline.cpp b/indra/newview/pipeline.cpp
+--- a/indra/newview/pipeline.cpp
++++ b/indra/newview/pipeline.cpp
+@@ -104,5 +104,6 @@
+ #include "llsettingsvo.h"
+ 
+ #include "SMAAAreaTex.h"
++#include "inrealm_viewer_bridge.h"
+ #include "SMAASearchTex.h"
+ #include "llerror.h"
+@@ -2542,18 +2543,37 @@ void LLPipeline::updateCull(LLCamera& camera, LLCullResult& result)
+         for (U32 i = 0; i < LLViewerRegion::NUM_PARTITIONS; i++)
+         {
+             LLSpatialPartition* part = region->getSpatialPartition(i);
+             if (part)
+             {
++                const bool inrealm_active =
++                    inrealm::InRealmViewerBridge::presentation().isActive();
++                const bool hide_world =
++                    inrealm_active &&
++                    inrealm::InRealmViewerBridge::presentation().descriptor().hide_sl_world_objects;
++                // These partitions are world-only. Do not suppress VOLUME or
++                // BRIDGE wholesale: those paths can also contain Avatar attachments.
++                if (hide_world &&
++                    (i == LLViewerRegion::PARTITION_TERRAIN ||
++                     i == LLViewerRegion::PARTITION_WATER ||
++                     i == LLViewerRegion::PARTITION_VOIDWATER ||
++                     i == LLViewerRegion::PARTITION_GRASS ||
++                     i == LLViewerRegion::PARTITION_TREE))
++                {
++                    continue;
++                }
+                 if (hasRenderType(part->mDrawableType))
+                 {
+                     part->cull(camera);
+                 }
+             }
+         }
+ 
+         //scan the VO Cache tree
+         LLVOCachePartition* vo_part = region->getVOCachePartition();
+-        if(vo_part)
++        const bool hide_vo_cache =
++            inrealm::InRealmViewerBridge::presentation().isActive() &&
++            inrealm::InRealmViewerBridge::presentation().descriptor().hide_sl_world_objects;
++        if(vo_part && !hide_vo_cache)
+         {
+             vo_part->cull(camera, sUseOcclusion > 0);
+         }
+@@ -3664,6 +3678,10 @@ void LLPipeline::postSort(LLCamera &camera)
+             for (LLSpatialGroup::drawmap_elem_t::iterator k = src_vec.begin(); k != src_vec.end(); ++k)
+             {
+                 LLDrawInfo *info = *k;
++                if (!inrealm::InRealmViewerBridge::shouldRenderDrawInfo(group, info))
++                {
++                    continue;
++                }
+ 
+                 sCull->pushDrawInfo(j->first, info);
+                 if (!sShadowRender && !sReflectionRender && !gCubeSnapshot)
+@@ -3698,6 +3716,7 @@ void LLPipeline::postSort(LLCamera &camera)
+ 
+                 if (hasRenderType(LLDrawPool::POOL_ALPHA))
+                 {
+-                    sCull->pushAlphaGroup(group);
++                    if (inrealm::InRealmViewerBridge::shouldRenderSpatialGroup(group))
++                        sCull->pushAlphaGroup(group);
+                 }
+             }

@@ -1,6 +1,8 @@
 #include "inrealm_presentation_controller.h"
 
 #include <cmath>
+#include <algorithm>
+#include <cctype>
 
 namespace inrealm
 {
@@ -42,6 +44,10 @@ bool InRealmPresentationController::beginAssetLoading(
         descriptor.region_id.empty() ||
         descriptor.parcel_id.empty() ||
         descriptor.panorama_asset_uri.rfind("https://", 0) != 0 ||
+        descriptor.panorama_local_cache_path.empty() ||
+        descriptor.panorama_asset_sha256.size() != 64 ||
+        !std::all_of(descriptor.panorama_asset_sha256.begin(), descriptor.panorama_asset_sha256.end(),
+                     [](unsigned char ch) { return std::isxdigit(ch) != 0; }) ||
         !descriptor.preserve_live_sl_avatar ||
         !descriptor.preserve_worn_attachments ||
         !std::isfinite(descriptor.panorama_rotation_degrees) ||

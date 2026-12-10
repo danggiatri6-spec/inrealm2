@@ -1,0 +1,126 @@
+diff --git a/indra/newview/lldrawpoolwlsky.h b/indra/newview/lldrawpoolwlsky.h
+--- a/indra/newview/lldrawpoolwlsky.h
++++ b/indra/newview/lldrawpoolwlsky.h
+@@ -66,3 +66,4 @@ private:
+     void renderDome(const LLVector3& camPosLocal, F32 camHeightLocal, LLGLSLShader * shader) const;
++    bool renderInRealmPanorama(const LLVector3& camPosLocal, F32 camHeightLocal) const;
+ 
+     void renderSkyHazeDeferred(const LLVector3& camPosLocal, F32 camHeightLocal) const;
+diff --git a/indra/newview/lldrawpoolwlsky.cpp b/indra/newview/lldrawpoolwlsky.cpp
+--- a/indra/newview/lldrawpoolwlsky.cpp
++++ b/indra/newview/lldrawpoolwlsky.cpp
+@@ -44,6 +44,9 @@
+ #include "llvowlsky.h"
+ #include "llsettingsvo.h"
+ #include "llviewercontrol.h"
++#include "llviewertexturelist.h"
++#include "inrealm_viewer_bridge.h"
++#include <string>
+ 
+ extern bool gCubeSnapshot;
+ 
+@@ -57,5 +60,7 @@
+ 
+ static float sStarTime;
++static LLPointer<LLViewerFetchedTexture> sInRealmPanorama;
++static std::string sInRealmPanoramaPath;
+ 
+ LLDrawPoolWLSky::LLDrawPoolWLSky(void) :
+     LLDrawPool(POOL_WL_SKY)
+@@ -140,4 +145,84 @@ static bool use_hdri_sky()
+ 
+ }
+ 
++bool LLDrawPoolWLSky::renderInRealmPanorama(
++    const LLVector3& camPosLocal, F32 camHeightLocal) const
++{
++    const auto& presentation = inrealm::InRealmViewerBridge::presentation();
++    if (!presentation.isActive() || gSky.mVOWLSkyp.isNull())
++    {
++        return false;
++    }
++
++    // Network authorization/download and SHA-256 verification happen before
++    // activation. The render thread consumes only the verified local cache file.
++    const auto& descriptor = presentation.descriptor();
++    const std::string& local_path = descriptor.panorama_local_cache_path;
++    if (local_path.empty())
++    {
++        return false;
++    }
++
++    if (sInRealmPanoramaPath != local_path)
++    {
++        sInRealmPanorama = nullptr;
++        sInRealmPanoramaPath = local_path;
++        sInRealmPanorama = gTextureList.getImageFromFile(
++            sInRealmPanoramaPath, FTT_LOCAL_FILE, true, LLGLTexture::BOOST_SUPER_HIGH);
++    }
++
++    // Never override reflection probes, cube captures or non-world cameras.
++    if (gCubeSnapshot || LLPipeline::sReflectionRender ||
++        LLViewerCamera::sCurCameraID != LLViewerCamera::CAMERA_WORLD)
++    {
++        return false;
++    }
++
++    if (sInRealmPanorama.isNull() || sInRealmPanorama->getUrl().empty())
++    {
++        return false;
++    }
++
++    sInRealmPanorama->setBoostLevel(LLGLTexture::BOOST_SUPER_HIGH);
++    if (!sInRealmPanorama->hasGLTexture())
++    {
++        return false;
++    }
++
++    LLImageGL* panorama_image = sInRealmPanorama->getGLTexture();
++    if (!panorama_image)
++    {
++        return false;
++    }
++
++    LLGLSLShader& shader = gEnvironmentMapProgram;
++    shader.bind();
++    const S32 texture_index = shader.enableTexture(LLShaderMgr::ENVIRONMENT_MAP);
++    if (texture_index < 0)
++    {
++        shader.unbind();
++        return false;
++    }
++
++    gGL.getTexUnit(texture_index)->bind(panorama_image);
++    LLMatrix3 environment_rotation;
++    environment_rotation.setRot(
++        0.f, descriptor.panorama_rotation_degrees * DEG_TO_RAD, 0.f);
++    static LLStaticHashedString hdri_split_screen("hdri_split_screen");
++    shader.uniform1f(LLShaderMgr::SKY_HDR_SCALE, descriptor.exposure);
++    shader.uniformMatrix3fv(LLShaderMgr::DEFERRED_ENV_MAT, 1, GL_FALSE,
++                            (F32*)environment_rotation.mMatrix);
++    shader.uniform1f(hdri_split_screen, 1.f);
++    shader.uniform1i(LLShaderMgr::CUBE_SNAPSHOT, 0);
++
++    {
++        LLGLSPipelineDepthTestSkyBox sky(true, true);
++        renderDome(camPosLocal, camHeightLocal, &shader);
++    }
++
++    gGL.getTexUnit(texture_index)->unbind(LLTexUnit::TT_TEXTURE);
++    shader.unbind();
++    return true;
++}
++
+ void LLDrawPoolWLSky::renderSkyHazeDeferred(const LLVector3& camPosLocal, F32 camHeightLocal) const
+@@ -486,5 +571,11 @@ void LLDrawPoolWLSky::renderDeferred(S32 pass)
+ 
+     if (gPipeline.canUseWindLightShaders())
+     {
++        // Replace the complete sky presentation, not just the haze layer.
++        // This also prevents SL sun/moon/stars/clouds being drawn over it.
++        if (renderInRealmPanorama(origin, camHeightLocal))
++        {
++            return;
++        }
+         renderSkyHazeDeferred(origin, camHeightLocal);
+         renderHeavenlyBodies();

@@ -19,7 +19,11 @@ int main()
     descriptor.scene_id = "scene-test";
     descriptor.region_id = "region-test";
     descriptor.parcel_id = "parcel-test";
-    descriptor.panorama_asset_uri = "https://assets.example.invalid/panorama.jpg";
+    descriptor.panorama_asset_uri = "https://api.example.invalid/api/v1/delivery/assets/grant";
+    descriptor.panorama_local_cache_path = "C:/InRealm/cache/scene/panorama.jpg";
+    descriptor.panorama_asset_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    descriptor.binding_revision = "4";
+    descriptor.scene_revision = "7";
 
     // Binding identity and secure transport are mandatory.
     PresentationDescriptor invalid = descriptor;
@@ -27,6 +31,12 @@ int main()
     assert(!controller.beginAssetLoading(invalid));
     invalid = descriptor;
     invalid.panorama_asset_uri = "http://assets.example.invalid/panorama.jpg";
+    assert(!controller.beginAssetLoading(invalid));
+    invalid = descriptor;
+    invalid.panorama_asset_sha256 = "not-a-sha256";
+    assert(!controller.beginAssetLoading(invalid));
+    invalid = descriptor;
+    invalid.panorama_local_cache_path.clear();
     assert(!controller.beginAssetLoading(invalid));
     invalid = descriptor;
     invalid.preserve_live_sl_avatar = false;
