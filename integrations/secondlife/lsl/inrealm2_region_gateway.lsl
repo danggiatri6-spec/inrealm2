@@ -175,11 +175,11 @@ default
 
         if (status != 200)
         {
-            if (avatar_id != NULL_KEY && retries < MAX_RETRIES && containsKey(gPresent, avatar_id))
+            if ((status == 0 || status >= 500) && avatar_id != NULL_KEY
+                && retries < MAX_RETRIES && containsKey(gPresent, avatar_id))
             {
-                // Simple delayed retry via timer-driven re-queue: remove from pending so timer can pick up,
-                // but bump a soft retry by re-adding after short wait is hard in pure LSL without sensors.
-                // Instead, re-send immediately with incremented retry (bounded).
+                // Retry only transient transport/server failures. Never retry 4xx
+                // authentication, binding or rate-limit responses immediately.
                 llOwnerSay("InRealm2 gateway HTTP " + (string)status + " — retry " + (string)(retries + 1));
                 if (pi != -1)
                 {
@@ -191,6 +191,7 @@ default
             else
             {
                 llOwnerSay("InRealm2 gateway request failed (HTTP " + (string)status + ").");
+                if (avatar_id != NULL_KEY) markPrompted(avatar_id);
                 if (pi != -1)
                 {
                     gPending = llDeleteSubList(gPending, pi, pi);
