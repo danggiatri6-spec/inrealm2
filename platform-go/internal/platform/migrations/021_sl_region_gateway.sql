@@ -32,9 +32,18 @@ CREATE TABLE IF NOT EXISTS sl_region_bindings (
         REFERENCES sl_gateway_credentials(id, owner_user_id)
         DEFERRABLE INITIALLY IMMEDIATE,
     CONSTRAINT sl_region_bindings_id_gateway_owner_unique
-        UNIQUE (id, gateway_id, owner_user_id)
+        UNIQUE (id, gateway_id, owner_user_id),
+    CONSTRAINT sl_region_bindings_full_scope_unique
+        UNIQUE (id, gateway_id, owner_user_id, world_id, scene_package_id)
 );
--- Enforce that a binding's package belongs to its World and its owner matches the gateway owner.
+-- Enforce that a binding's World owner matches the Gateway owner.
+CREATE UNIQUE INDEX IF NOT EXISTS worlds_id_owner_unique
+    ON worlds(id, owner_user_id);
+ALTER TABLE sl_region_bindings
+    ADD CONSTRAINT sl_region_binding_world_owner_fk
+    FOREIGN KEY (world_id, owner_user_id)
+    REFERENCES worlds(id, owner_user_id) ON DELETE RESTRICT;
+-- Enforce that a binding's package belongs to its World.
 CREATE UNIQUE INDEX IF NOT EXISTS world_scene_packages_id_world_unique
     ON world_scene_packages(id, world_id);
 ALTER TABLE sl_region_bindings
@@ -70,8 +79,8 @@ CREATE TABLE IF NOT EXISTS sl_handoff_tickets (
         FOREIGN KEY (gateway_id, owner_user_id)
         REFERENCES sl_gateway_credentials(id, owner_user_id) ON DELETE RESTRICT,
     CONSTRAINT sl_handoff_binding_scope_fk
-        FOREIGN KEY (binding_id, gateway_id, owner_user_id)
-        REFERENCES sl_region_bindings(id, gateway_id, owner_user_id) ON DELETE RESTRICT,
+        FOREIGN KEY (binding_id, gateway_id, owner_user_id, world_id, scene_package_id)
+        REFERENCES sl_region_bindings(id, gateway_id, owner_user_id, world_id, scene_package_id) ON DELETE RESTRICT,
     CONSTRAINT sl_handoff_package_world_fk
         FOREIGN KEY (scene_package_id, world_id)
         REFERENCES world_scene_packages(id, world_id) ON DELETE RESTRICT
