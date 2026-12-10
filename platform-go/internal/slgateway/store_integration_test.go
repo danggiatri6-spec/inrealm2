@@ -1,0 +1,96 @@
+package slgateway
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/danggiatri6-spec/inrealm/internal/platform"
+)
+
+func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
+	dsn:=os.Getenv("DATABASE_URL")
+	if dsn==""{t.Skip("DATABASE_URL is not set; skipping PostgreSQL integration test")}
+	ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
+	defer cancel()
+	db,err:=platform.OpenDatabase(ctx,dsn)
+	if err!=nil{t.Fatalf("open PostgreSQL: %v",err)}
+	defer db.Close()
+	if err:=platform.Migrate(ctx,db);err!=nil{t.Fatalf("apply migrations: %v",err)}
+
+	suffix:=fmt.Sprintf("%d",time.Now().UnixNano())
+	var userID,worldID,packageID string
+	if err:=db.QueryRowContext(ctx,`
+		INSERT INTO users(email,display_name) VALUES($1,$2) RETURNING id::text
+	`,"slgateway-test-"+suffix+"@example.test","SL Gateway Test").Scan(&userID);err!=nil{t.Fatalf("create test user: %v",err)}
+	if err:=db.QueryRowContext(ctx,`
+		INSERT INTO worlds(slug,name,description,world_type,visibility,lifecycle_state,owner_user_id)
+		VALUES($1,'SL Gateway Test World','', 'resident','private','active',$2)
+		RETURNING id::text
+	`,"slgateway-test-"+suffix,userID).Scan(&worldID);err!=nil{t.Fatalf("create test world: %v",err)}
+	if err:=db.QueryRowContext(ctx,`
+		INSERT INTO world_scene_packages(world_id,scene_id,version,name,description,access_policy,manifest_url,manifest_sha256,published_by)
+		VALUES($1,$2,'1.0.0','Test Scene','','world_access','',$3,$4)
+		RETURNING id::text
+	`,worldID,"test_scene_"+suffix,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",userID).Scan(&packageID);err!=nil{t.Fatalf("create test Scene Package: %v",err)}
+
+	store:=Store{DB:db}
+	created,err:=store.CreateGateway(ctx,userID,"integration test","11111111-1111-4111-8111-111111111111")
+	if err!=nil{t.Fatalf("create gateway: %v",err)}
+	defer func(){
+		_,_=db.ExecContext(context.Background(),"DELETE FROM sl_gateway_audit_events WHERE gateway_id=$1",created.ID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM sl_handoff_tickets WHERE gateway_id=$1",created.ID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM sl_region_bindings WHERE gateway_id=$1",created.ID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM sl_gateway_rate_limits WHERE gateway_id=$1",created.ID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM sl_gateway_credentials WHERE id=$1",created.ID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM world_scene_packages WHERE id=$1",packageID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM worlds WHERE id=$1",worldID)
+		_,_=db.ExecContext(context.Background(),"DELETE FROM users WHERE id=$1",userID)
+	}()
+
+	binding,err:=store.CreateBinding(ctx,userID,Binding{
+		GatewayID:created.ID,WorldID:worldID,ScenePackageID:packageID,
+		RegionName:"Test Region",RegionCorner:"< 256, 512, 0 >",Enabled:true,
+	})
+	if err!=nil{t.Fatalf("create region binding: %v",err)}
+	resolved,err:=store.ResolveGatewayToken(ctx,created.Token)
+	if err!=nil{t.Fatalf("resolve gateway token: %v",err)}
+	matched,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{
+		RegionName:" test   region ",RegionCorner:"<256,512,0>",
+		GatewayOwnerID:"11111111-1111-4111-8111-111111111111",
+		AvatarID:"22222222-2222-4222-8222-222222222222",
+	})
+	if err!=nil{t.Fatalf("resolve exact region binding: %v",err)}
+	if matched.ID!=binding.ID{t.Fatalf("resolved binding %q, want %q",matched.ID,binding.ID)}
+
+	for i:=0;i<60;i++{
+		ok,err:=store.AllowPresence(ctx,created.ID)
+		if err!=nil{t.Fatalf("rate limit request %d: %v",i+1,err)}
+		if !ok{t.Fatalf("request %d unexpectedly throttled",i+1)}
+	}
+	ok,err:=store.AllowPresence(ctx,created.ID)
+	if err!=nil{t.Fatalf("rate limit overflow request: %v",err)}
+	if ok{t.Fatal("61st request in one minute was not throttled")}
+
+	ticket,err:=store.IssueHandoff(ctx,resolved,binding,"22222222-2222-4222-8222-222222222222",2*time.Minute)
+	if err!=nil{t.Fatalf("issue handoff: %v",err)}
+	var successes atomic.Int32
+	var wg sync.WaitGroup
+	for i:=0;i<8;i++{
+		wg.Add(1)
+		go func(){
+			defer wg.Done()
+			_,err:=store.RedeemHandoff(ctx,ticket)
+			if err==nil{successes.Add(1);return}
+			if !errors.Is(err,ErrNotFound){t.Errorf("unexpected redemption error: %v",err)}
+		}()
+	}
+	wg.Wait()
+	if got:=successes.Load();got!=1{t.Fatalf("successful concurrent redemptions=%d, want exactly 1",got)}
+	if _,err:=store.RedeemHandoff(ctx,ticket);!errors.Is(err,ErrNotFound){t.Fatalf("replayed ticket error=%v, want ErrNotFound",err)}
+}
