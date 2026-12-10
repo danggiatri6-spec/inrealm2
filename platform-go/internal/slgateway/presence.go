@@ -1,6 +1,7 @@
 package slgateway
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
