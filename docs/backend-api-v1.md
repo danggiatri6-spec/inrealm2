@@ -54,6 +54,15 @@ A binding update increments its revision. Inactive bindings and mismatched parce
 
 **Important limitation:** the current resolve response is metadata-only and explicitly reports `assetDelivery.status=not_configured`. It does not issue a scoped asset grant, return an asset origin URL, or prove that panorama bytes can be fetched. Immutable package delivery, grant expiry/revocation, and asset digest verification remain required before Viewer activation.
 
+## Immutable Scene assets and panorama delivery
+
+- `PUT /api/v1/scenes/{sceneId}/assets/{assetPath}` — owner-only raw-byte upload. Initial maximum is 64 MiB. Only normalized Scene Pack paths and allowlisted image/glTF extensions are accepted. The response includes SHA-256, byte size and media type; private storage paths are never returned.
+- `POST /api/v1/scenes/{sceneId}/revisions` — validates the Scene Pack manifest, rejects missing referenced assets, and snapshots each referenced asset digest into the immutable revision.
+- `GET /api/v1/sl/parcels/panorama/resolve` — when the active published revision has an uploaded equirectangular environment, returns a five-minute opaque grant bound to the authenticated user, exact asset digest/revision, and current parcel binding revision.
+- `GET /api/v1/delivery/assets/{grant}` — requires the same authenticated user and a still-active matching parcel binding revision. It verifies the stored SHA-256 before serving bytes, with private no-store headers.
+
+The development adapter stores bytes in a private local content-addressed directory configured by `INREALM_ASSET_ROOT` (defaults beside the SQLite database). It is not a production object-store deployment. Grants are opaque, stored hashed, read-only and expire after five minutes. No publisher URL fetch proxy or public asset origin is provided.
+
 ## Error envelope
 
 All API errors use:

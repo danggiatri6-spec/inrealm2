@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+
+from packages.scene_pack.inrealm_scene_pack import ScenePackError, validate_manifest as validate_scene_pack_manifest
 
 
 def utcnow() -> datetime:
@@ -108,6 +110,8 @@ def validate_manifest(manifest: Any, expected_scene_id: str | None = None) -> No
 
 def create_app(database_path: str | Path | None = None) -> FastAPI:
     db_path = str(database_path or os.getenv("INREALM_DATABASE", "inrealm.sqlite3"))
+    asset_root = Path(os.getenv("INREALM_ASSET_ROOT", db_path + ".assets")).resolve()
+    asset_root.mkdir(parents=True, exist_ok=True)
 
     def connect() -> sqlite3.Connection:
         connection = sqlite3.connect(db_path, timeout=10)
@@ -193,6 +197,40 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 UNIQUE(grid_id, region_id, region_handle, parcel_id)
             );
             CREATE INDEX IF NOT EXISTS idx_parcel_panorama_scene ON parcel_panorama_bindings(scene_id, active);
+            CREATE TABLE IF NOT EXISTS scene_assets (
+                scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                asset_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                media_type TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY(scene_id, asset_path)
+            );
+            CREATE TABLE IF NOT EXISTS scene_revision_assets (
+                scene_id TEXT NOT NULL,
+                revision_number INTEGER NOT NULL,
+                asset_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                media_type TEXT NOT NULL,
+                PRIMARY KEY(scene_id, revision_number, asset_path),
+                FOREIGN KEY(scene_id, revision_number) REFERENCES scene_revisions(scene_id, revision_number) ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS panorama_delivery_grants (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                binding_id TEXT NOT NULL,
+                binding_revision INTEGER NOT NULL,
+                scene_id TEXT NOT NULL,
+                revision_number INTEGER NOT NULL,
+                asset_path TEXT NOT NULL,
+                sha256 TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(scene_id, revision_number, asset_path)
+                    REFERENCES scene_revision_assets(scene_id, revision_number, asset_path) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_panorama_grants_expiry ON panorama_delivery_grants(expires_at);
             """)
     initialize()
     # Additive migration for databases created by the early prototype.
@@ -321,11 +359,58 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
             updated = owned_scene(db, scene_id, owner_id)
         return dict(updated)
 
+    @app.put("/api/v1/scenes/{scene_id}/assets/{asset_path:path}")
+    async def upload_scene_asset(scene_id: str, asset_path: str, request: Request,
+                                 owner_id: str = Depends(get_user)):
+        if (not asset_path or asset_path.startswith("/") or "\\" in asset_path or
+                "\x00" in asset_path or ":" in asset_path or
+                any(part in ("", ".", "..") for part in asset_path.split("/")) or
+                any(not (ch.isascii() and (ch.isalnum() or ch in "._/-")) for ch in asset_path)):
+            raise HTTPException(400, detail={"code": "invalid_asset_path", "message": "Asset path must be normalized and relative"})
+        suffix = Path(asset_path).suffix.lower()
+        if asset_path.startswith("assets/environment/") and suffix in (".jpg", ".jpeg", ".png", ".webp"):
+            media_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[suffix]
+        elif asset_path.startswith("assets/models/") and suffix in (".gltf", ".glb"):
+            media_type = "model/gltf-binary" if suffix == ".glb" else "model/gltf+json"
+        elif asset_path.startswith("thumbnails/") and suffix in (".jpg", ".jpeg", ".png", ".webp"):
+            media_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}[suffix]
+        else:
+            raise HTTPException(415, detail={"code": "unsupported_asset_type", "message": "Asset path or file type is not supported"})
+        declared_length = request.headers.get("content-length")
+        if declared_length and declared_length.isdigit() and int(declared_length) > 64 * 1024 * 1024:
+            raise HTTPException(413, detail={"code": "asset_too_large", "message": "Asset exceeds the 64 MiB limit"})
+        data = await request.body()
+        if not data or len(data) > 64 * 1024 * 1024:
+            raise HTTPException(413, detail={"code": "asset_size_invalid", "message": "Asset must be between 1 byte and 64 MiB"})
+        with db_session() as db:
+            owned_scene(db, scene_id, owner_id)
+            asset_sha = hashlib.sha256(data).hexdigest()
+            stored = asset_root / asset_sha[:2] / asset_sha
+            stored.parent.mkdir(parents=True, exist_ok=True)
+            if not stored.exists():
+                stored.write_bytes(data)
+            now = iso(utcnow())
+            db.execute("""INSERT INTO scene_assets(scene_id,asset_path,sha256,size_bytes,media_type,created_at)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(scene_id,asset_path) DO UPDATE SET
+                sha256=excluded.sha256,size_bytes=excluded.size_bytes,media_type=excluded.media_type,created_at=excluded.created_at""",
+                (scene_id, asset_path, asset_sha, len(data), media_type, now))
+        return {"sceneId": scene_id, "assetPath": asset_path, "sha256": asset_sha,
+                "sizeBytes": len(data), "mediaType": media_type, "immutable": True}
+
     @app.post("/api/v1/scenes/{scene_id}/revisions", status_code=201)
     def save_revision(scene_id: str, body: RevisionCreate, owner_id: str = Depends(get_user)):
         with db_session() as db:
             scene = owned_scene(db, scene_id, owner_id)
             validate_manifest(body.manifest, scene_id)
+            try:
+                referenced_assets = validate_scene_pack_manifest(body.manifest)
+            except ScenePackError as exc:
+                raise HTTPException(422, detail={"code": "invalid_manifest", "message": str(exc)})
+            asset_rows = db.execute("SELECT * FROM scene_assets WHERE scene_id=?", (scene_id,)).fetchall()
+            asset_by_path = {row["asset_path"]: row for row in asset_rows}
+            missing_assets = sorted(referenced_assets - set(asset_by_path))
+            if missing_assets:
+                raise HTTPException(422, detail={"code": "assets_missing", "message": "Upload every referenced Scene Pack asset before saving this revision"})
             revision = scene["revision"] + 1
             revision_id = new_id("rev")
             now = iso(utcnow())
@@ -335,6 +420,11 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                 raise HTTPException(422, detail={"code": "invalid_manifest", "message": "Manifest contains unsupported or non-finite values"})
             db.execute("INSERT INTO scene_revisions(id,scene_id,revision_number,manifest_json,created_at) VALUES(?,?,?,?,?)",
                        (revision_id, scene_id, revision, encoded, now))
+            for asset_path in sorted(referenced_assets):
+                asset = asset_by_path[asset_path]
+                db.execute("""INSERT INTO scene_revision_assets(scene_id,revision_number,asset_path,sha256,size_bytes,media_type)
+                    VALUES(?,?,?,?,?,?)""",
+                    (scene_id, revision, asset_path, asset["sha256"], asset["size_bytes"], asset["media_type"]))
             db.execute("UPDATE scenes SET revision=?,updated_at=? WHERE id=?", (revision, now, scene_id))
         return {"id": revision_id, "sceneId": scene_id, "revision": revision, "createdAt": now}
 
@@ -357,6 +447,15 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                        (copied_id, owner_id, body.title or source["title"], source["description"], source["visibility"], now, now))
             db.execute("INSERT INTO scene_revisions(id,scene_id,revision_number,manifest_json,created_at) VALUES(?,?,?,?,?)",
                        (new_id("rev"), copied_id, 1, json.dumps(manifest, ensure_ascii=False), now))
+            source_assets = db.execute("SELECT * FROM scene_revision_assets WHERE scene_id=? AND revision_number=?",
+                                       (scene_id, source["revision"])).fetchall()
+            for asset in source_assets:
+                db.execute("""INSERT INTO scene_assets(scene_id,asset_path,sha256,size_bytes,media_type,created_at)
+                    VALUES(?,?,?,?,?,?)""",
+                    (copied_id, asset["asset_path"], asset["sha256"], asset["size_bytes"], asset["media_type"], now))
+                db.execute("""INSERT INTO scene_revision_assets(scene_id,revision_number,asset_path,sha256,size_bytes,media_type)
+                    VALUES(?,?,?,?,?,?)""",
+                    (copied_id, 1, asset["asset_path"], asset["sha256"], asset["size_bytes"], asset["media_type"]))
         return {"id": copied_id, "sourceSceneId": scene_id, "revision": 1, "status": "draft", "createdAt": now}
 
     @app.post("/api/v1/sl/gateways", status_code=201)
@@ -476,10 +575,60 @@ def create_app(database_path: str | Path | None = None) -> FastAPI:
                                   (row["scene_id"], row["current_revision"])).fetchone()
             if revision is None:
                 raise HTTPException(404, detail={"code": "scene_revision_not_found", "message": "Published Scene revision is unavailable"})
+            manifest = json.loads(revision["manifest_json"])
+            environment = manifest.get("content", {}).get("environment")
+            asset_delivery = {"status": "not_configured", "message": "This Scene revision has no panorama environment"}
+            if isinstance(environment, dict) and isinstance(environment.get("image"), str):
+                asset = db.execute("""SELECT * FROM scene_revision_assets
+                    WHERE scene_id=? AND revision_number=? AND asset_path=?""",
+                    (row["scene_id"], row["current_revision"], environment["image"])).fetchone()
+                if asset is None:
+                    raise HTTPException(409, detail={"code": "panorama_asset_missing", "message": "The published panorama asset is not pinned to this revision"})
+                raw_grant = secrets.token_urlsafe(32)
+                expires = utcnow() + timedelta(minutes=5)
+                db.execute("""INSERT INTO panorama_delivery_grants
+                    (token_hash,user_id,binding_id,binding_revision,scene_id,revision_number,asset_path,sha256,expires_at,created_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (digest(raw_grant), owner_id, row["id"], row["revision"], row["scene_id"],
+                     row["current_revision"], asset["asset_path"], asset["sha256"], iso(expires), iso(utcnow())))
+                asset_delivery = {"status": "ready", "assetPath": asset["asset_path"],
+                    "sha256": asset["sha256"], "sizeBytes": asset["size_bytes"],
+                    "mediaType": asset["media_type"], "grant": raw_grant,
+                    "expiresAt": iso(expires), "endpoint": "/api/v1/delivery/assets/" + raw_grant}
         return {"presentationMode": "panorama", "bindingId": row["id"], "bindingRevision": row["revision"],
                 "sceneId": row["scene_id"], "sceneRevision": row["current_revision"],
-                "title": row["title"], "manifest": json.loads(revision["manifest_json"]),
-                "assetDelivery": {"status": "not_configured", "message": "Asset grants and immutable origin delivery are not yet implemented"}}
+                "title": row["title"], "manifest": manifest, "assetDelivery": asset_delivery}
+
+    @app.get("/api/v1/delivery/assets/{grant}")
+    def deliver_granted_asset(grant: str, response: Response, owner_id: str = Depends(get_user)):
+        response.headers["Cache-Control"] = "private, no-store, max-age=0"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        with db_session() as db:
+            row = db.execute("""SELECT g.*,a.size_bytes,a.media_type
+                FROM panorama_delivery_grants g
+                JOIN scene_revision_assets a ON a.scene_id=g.scene_id
+                    AND a.revision_number=g.revision_number AND a.asset_path=g.asset_path
+                    AND a.sha256=g.sha256
+                JOIN parcel_panorama_bindings b ON b.id=g.binding_id
+                    AND b.active=1 AND b.revision=g.binding_revision AND b.scene_id=g.scene_id
+                WHERE g.token_hash=?""", (digest(grant),)).fetchone()
+            if row is None or row["user_id"] != owner_id:
+                raise HTTPException(404, detail={"code": "grant_not_found", "message": "Asset grant is invalid"})
+            expires = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
+            if utcnow() >= expires:
+                db.execute("DELETE FROM panorama_delivery_grants WHERE token_hash=?", (digest(grant),))
+                raise HTTPException(404, detail={"code": "grant_expired", "message": "Asset grant has expired"})
+        stored = asset_root / row["sha256"][:2] / row["sha256"]
+        if not stored.is_file():
+            raise HTTPException(404, detail={"code": "asset_unavailable", "message": "Granted asset is unavailable"})
+        actual = hashlib.sha256(stored.read_bytes()).hexdigest()
+        if actual != row["sha256"]:
+            raise HTTPException(409, detail={"code": "asset_digest_mismatch", "message": "Stored asset failed digest verification"})
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return FileResponse(str(stored), media_type=row["media_type"], headers={
+            "Cache-Control": "private, no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        })
 
     @app.post("/api/v1/sl/region-presence")
     def region_presence(body: PresenceRequest, gateway: sqlite3.Row = Depends(get_gateway)):
