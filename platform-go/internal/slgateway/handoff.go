@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
 type Handoff struct {
 	Binding Binding
 	OwnerID string
+	AvatarID string
 	ManifestSHA256 string
 }
 
@@ -45,14 +47,14 @@ func (s Store) IssueHandoff(ctx context.Context,gateway ResolvedGateway,b Bindin
 			scene_id,package_version,manifest_sha256,avatar_id,issued_at,expires_at
 		)
 		SELECT $1,g.id,b.id,g.owner_user_id,w.id,p.id,p.scene_id,p.version,p.manifest_sha256,
-		       $10,now(),now()+($11 * interval '1 second')
+		       $4,now(),now()+($5 * interval '1 second')
 		FROM sl_gateway_credentials g
 		JOIN sl_region_bindings b ON b.gateway_id=g.id AND b.owner_user_id=g.owner_user_id
 		JOIN worlds w ON w.id=b.world_id AND w.owner_user_id=g.owner_user_id
 		JOIN world_scene_packages p ON p.id=b.scene_package_id AND p.world_id=w.id
 		WHERE g.id=$2 AND b.id=$3 AND b.enabled=TRUE AND g.revoked_at IS NULL
 		  AND w.lifecycle_state='active' AND p.status='published'
-	`,digestToken(raw),gateway.ID,b.ID, nil,nil,nil,nil,nil,nil,avatarID,int64(ttl.Seconds()))
+	`,digestToken(raw),gateway.ID,b.ID,avatarID,int64(ttl.Seconds()))
 	if err!=nil{return "",fmt.Errorf("issue SL handoff ticket: %w",err)}
 	n,err:=result.RowsAffected();if err!=nil{return "",err};if n!=1{return "",ErrNotFound}
 	_,err=s.DB.ExecContext(ctx,`
@@ -89,7 +91,7 @@ func (s Store) RedeemHandoff(ctx context.Context,raw string)(Handoff,error) {
 		          b.region_name,b.region_corner,b.enabled,t.avatar_id
 	`,digestToken(raw)).Scan(&out.OwnerID,&out.Binding.GatewayID,&out.Binding.ID,&out.Binding.WorldID,
 		&out.Binding.ScenePackageID,&out.Binding.SceneID,&out.Binding.PackageVersion,&out.ManifestSHA256,
-		&out.Binding.RegionName,&out.Binding.RegionCorner,&out.Binding.Enabled,&out.Binding.SceneID)
+		&out.Binding.RegionName,&out.Binding.RegionCorner,&out.Binding.Enabled,&out.AvatarID)
 	if errors.Is(err,sql.ErrNoRows){return Handoff{},ErrNotFound}
 	if err!=nil{return Handoff{},fmt.Errorf("consume SL handoff ticket: %w",err)}
 	if _,err:=tx.ExecContext(ctx,`
