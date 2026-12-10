@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS sl_region_bindings (
     CONSTRAINT sl_region_binding_owner_gateway_fk
         FOREIGN KEY (gateway_id, owner_user_id)
         REFERENCES sl_gateway_credentials(id, owner_user_id)
-        DEFERRABLE INITIALLY IMMEDIATE
+        DEFERRABLE INITIALLY IMMEDIATE,
+    CONSTRAINT sl_region_bindings_id_gateway_owner_unique
+        UNIQUE (id, gateway_id, owner_user_id)
 );
 -- Enforce that a binding's package belongs to its World and its owner matches the gateway owner.
 CREATE UNIQUE INDEX IF NOT EXISTS world_scene_packages_id_world_unique
@@ -51,11 +53,11 @@ CREATE INDEX IF NOT EXISTS sl_region_bindings_package_idx
 CREATE TABLE IF NOT EXISTS sl_handoff_tickets (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     token_hash TEXT NOT NULL UNIQUE CHECK (token_hash ~ '^[0-9a-f]{64}$'),
-    gateway_id UUID NOT NULL REFERENCES sl_gateway_credentials(id) ON DELETE RESTRICT,
-    binding_id UUID NOT NULL REFERENCES sl_region_bindings(id) ON DELETE RESTRICT,
+    gateway_id UUID NOT NULL,
+    binding_id UUID NOT NULL,
     owner_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     world_id UUID NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
-    scene_package_id UUID NOT NULL REFERENCES world_scene_packages(id) ON DELETE RESTRICT,
+    scene_package_id UUID NOT NULL,
     scene_id TEXT NOT NULL,
     package_version TEXT NOT NULL,
     manifest_sha256 TEXT NOT NULL CHECK (manifest_sha256 ~ '^[0-9a-f]{64}$'),
@@ -63,7 +65,16 @@ CREATE TABLE IF NOT EXISTS sl_handoff_tickets (
     issued_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at TIMESTAMPTZ NOT NULL,
     redeemed_at TIMESTAMPTZ,
-    CHECK (expires_at > issued_at)
+    CHECK (expires_at > issued_at),
+    CONSTRAINT sl_handoff_gateway_owner_fk
+        FOREIGN KEY (gateway_id, owner_user_id)
+        REFERENCES sl_gateway_credentials(id, owner_user_id) ON DELETE RESTRICT,
+    CONSTRAINT sl_handoff_binding_scope_fk
+        FOREIGN KEY (binding_id, gateway_id, owner_user_id)
+        REFERENCES sl_region_bindings(id, gateway_id, owner_user_id) ON DELETE RESTRICT,
+    CONSTRAINT sl_handoff_package_world_fk
+        FOREIGN KEY (scene_package_id, world_id)
+        REFERENCES world_scene_packages(id, world_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS sl_handoff_tickets_expiry_idx
     ON sl_handoff_tickets(expires_at);
