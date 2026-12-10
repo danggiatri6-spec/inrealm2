@@ -43,10 +43,10 @@ func (s Store) IssueHandoff(ctx context.Context,gateway ResolvedGateway,b Bindin
 	if avatarID=="" || len(avatarID)>64{return "",ErrInvalid}
 	result,err:=s.DB.ExecContext(ctx,`
 		INSERT INTO sl_handoff_tickets(
-			token_hash,gateway_id,binding_id,owner_user_id,world_id,scene_package_id,
+			token_hash,gateway_token_hash,gateway_id,binding_id,owner_user_id,world_id,scene_package_id,
 			scene_id,package_version,manifest_sha256,avatar_id,issued_at,expires_at
 		)
-		SELECT $1,g.id,b.id,g.owner_user_id,w.id,p.id,p.scene_id,p.version,p.manifest_sha256,
+		SELECT $1,$6,g.id,b.id,g.owner_user_id,w.id,p.id,p.scene_id,p.version,p.manifest_sha256,
 		       $4,now(),now()+($5 * interval '1 second')
 		FROM sl_gateway_credentials g
 		JOIN sl_region_bindings b ON b.gateway_id=g.id AND b.owner_user_id=g.owner_user_id
@@ -80,6 +80,7 @@ func (s Store) RedeemHandoff(ctx context.Context,raw string)(Handoff,error) {
 		JOIN worlds w ON w.id=b.world_id AND w.owner_user_id=g.owner_user_id
 		JOIN world_scene_packages p ON p.id=b.scene_package_id AND p.world_id=w.id
 		WHERE t.token_hash=$1 AND t.gateway_id=g.id AND t.binding_id=b.id
+		  AND t.gateway_token_hash=g.token_hash
 		  AND t.owner_user_id=g.owner_user_id AND t.world_id=w.id AND t.scene_package_id=p.id
 		  AND t.scene_id=p.scene_id AND t.package_version=p.version
 		  AND t.manifest_sha256=p.manifest_sha256
