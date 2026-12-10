@@ -88,6 +88,7 @@ func TestPostgresMigrations(t *testing.T) {
 
 	for _, constraint := range []string{
 		"sl_region_binding_owner_gateway_fk",
+		"sl_region_binding_world_owner_fk",
 		"sl_region_binding_package_world_fk",
 		"sl_handoff_gateway_owner_fk",
 		"sl_handoff_binding_scope_fk",
@@ -106,6 +107,7 @@ func TestPostgresMigrations(t *testing.T) {
 	}
 	for _, index := range []string{
 		"sl_region_bindings_active_region_idx",
+		"worlds_id_owner_unique",
 		"world_scene_packages_id_world_unique",
 	} {
 		var exists bool
