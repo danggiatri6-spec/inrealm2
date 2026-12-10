@@ -81,6 +81,12 @@ func TestPostgresGatewayBindingRateLimitAndSingleUseHandoff(t *testing.T) {
 	secondMatch,err:=store.ResolvePresenceBinding(ctx,resolved,PresenceRequest{RegionName:"Second Region",RegionCorner:"<512,512,0>",GatewayOwnerID:"11111111-1111-4111-8111-111111111111",AvatarID:"22222222-2222-4222-8222-222222222222"})
 	if err!=nil{t.Fatalf("resolve second region: %v",err)}
 	if secondMatch.ID!=second.ID{t.Fatalf("second region resolved binding %q, want %q",secondMatch.ID,second.ID)}
+	viewerMatch,err:=store.ResolveViewerBinding(ctx," test   region ","< 256, 512, 0 >")
+	if err!=nil{t.Fatalf("resolve Viewer region binding: %v",err)}
+	if viewerMatch.WorldID!=worldID || viewerMatch.ScenePackageID!=packageID{t.Fatalf("Viewer resolved wrong package: %#v",viewerMatch)}
+	if err:=store.SetBindingEnabled(ctx,userID,binding.ID,false);err!=nil{t.Fatalf("disable Viewer binding: %v",err)}
+	if _,err:=store.ResolveViewerBinding(ctx,"Test Region","<256,512,0>");!errors.Is(err,ErrNotFound){t.Fatalf("disabled Viewer binding error=%v, want ErrNotFound",err)}
+	if err:=store.SetBindingEnabled(ctx,userID,binding.ID,true);err!=nil{t.Fatalf("re-enable Viewer binding: %v",err)}
 	if _,err:=db.ExecContext(ctx,"UPDATE users SET status='suspended' WHERE id=$1",userID);err!=nil{t.Fatalf("suspend gateway owner: %v",err)}
 	if _,err:=store.ResolveGatewayToken(ctx,created.Token);!errors.Is(err,ErrUnauthenticated){t.Fatalf("suspended owner token error=%v, want ErrUnauthenticated",err)}
 	if _,err:=db.ExecContext(ctx,"UPDATE users SET status='active' WHERE id=$1",userID);err!=nil{t.Fatalf("reactivate gateway owner: %v",err)}

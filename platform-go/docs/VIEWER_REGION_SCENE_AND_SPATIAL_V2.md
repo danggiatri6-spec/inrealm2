@@ -31,8 +31,7 @@ A successful response contains immutable package identity, the manifest endpoint
     "version": "1.0.0",
     "manifest": {
       "url": "https://scene-origin.example/v1/worlds/…/packages/…/1.0.0/manifest",
-      "sha256": "<64 lowercase hex>",
-      "schema_version": 1
+      "sha256": "<64 lowercase hex>"
     }
   },
   "download_grant": {

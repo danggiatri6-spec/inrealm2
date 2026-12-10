@@ -51,7 +51,7 @@ The origin verifies signature, issuer, audience, scope, expiry and signed world/
 - Ingestion rejects packages with more than 256 filesystem entries or more than 16 path segments; total staged bytes are capped at the sum of the per-file maxima.
 - All responses use `Cache-Control: private, no-store`. The origin computes and sets `Content-Length` from the opened regular file and rejects files whose size exceeds the manifest-type limit.
 - Manifest and asset files are integrity-checked before any response body is written.
-- Only the v1 manifest fields used by the Viewer package contract are accepted.
+- The private origin accepts the v1 manifest contract and the spatially aligned v2 contract. V2 is validated with the same strict unknown-field rejection and bounded numeric ranges.
 - No redirects, remote URL fetches, upload endpoint, arbitrary object key, query-token authentication, or CORS wildcard are implemented.
 
 ## Important limitations before production

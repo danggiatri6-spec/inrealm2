@@ -36,7 +36,7 @@ GET /v1/worlds/{worldID}/packages/{packageID}/{version}/assets/{relativePath}
 Authorization: Bearer <short-lived scene grant>
 ```
 
-The route shape is implemented by the local filesystem adapter. The origin binds each request path to the signed claims and its immutable package directory.
+The route shape is implemented by the local filesystem adapter. The origin binds each request path to the signed claims and its immutable package directory. It currently validates both the original manifest v1 and the spatial/environment manifest v2; the v2 schema is `schemas/private-scene-origin-manifest-v2.schema.json`.
 
 ## Origin security requirements
 

@@ -141,7 +141,6 @@ func (h ViewerSceneHandler) regionScene(w http.ResponseWriter, r *http.Request) 
 			"manifest": map[string]any{
 				"url": viewerManifestURL(h.SceneOriginBaseURL, info.WorldID, info.ID, info.Version),
 				"sha256": info.ManifestSHA256,
-				"schema_version": 1,
 			},
 		},
 		"download_grant": map[string]any{
