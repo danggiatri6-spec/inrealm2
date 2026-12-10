@@ -1,0 +1,56 @@
+name: InRealm Go Platform CI
+
+on:
+  push:
+    branches: [main, 'integration/**']
+    paths:
+      - 'platform-go/**'
+      - '.github/workflows/platform-go-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'platform-go/**'
+      - '.github/workflows/platform-go-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: inrealm_test
+          POSTGRES_USER: inrealm
+          POSTGRES_PASSWORD: inrealm-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inrealm -d inrealm_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://inrealm:inrealm-test@localhost:5432/inrealm_test?sslmode=disable
+    defaults:
+      run:
+        working-directory: platform-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+          cache-dependency-path: platform-go/go.sum
+      - name: Check Go formatting
+        run: test -z "$(gofmt -l ./cmd ./internal)"
+      - name: Verify module files
+        run: go mod tidy -diff
+      - name: Unit and PostgreSQL integration tests
+        run: go test -race ./...
+      - name: Static analysis
+        run: go vet ./...
+      - name: Build
+        run: go build ./...
