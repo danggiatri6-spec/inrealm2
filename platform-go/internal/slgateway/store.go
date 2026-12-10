@@ -64,7 +64,7 @@ func normalizeRegionCorner(s string) string { return strings.Join(strings.Fields
 
 func (s Store) CreateGateway(ctx context.Context, ownerID, label, slOwnerID string) (GatewayCreated, error) {
 	label, slOwnerID = strings.TrimSpace(label), strings.TrimSpace(slOwnerID)
-	if len(label) > 160 || len(slOwnerID) > 64 { return GatewayCreated{}, ErrInvalid }
+	if len(label) > 160 || len(slOwnerID) > 64 || (slOwnerID != "" && !uuidPattern.MatchString(slOwnerID)) { return GatewayCreated{}, ErrInvalid }
 	raw, err := newToken("irgw_")
 	if err != nil { return GatewayCreated{}, err }
 	var out GatewayCreated
