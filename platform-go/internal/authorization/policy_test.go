@@ -1,0 +1,50 @@
+package authorization
+
+import (
+	"testing"
+
+)
+
+func TestResidentOwnerCannotEditTerrainOrManageCommerce(t *testing.T) {
+	if !Allows(WorldTypeResident, RoleOwner, ScenePlaceObject) {
+		t.Fatal("resident owner should be able to furnish their space")
+	}
+	if Allows(WorldTypeResident, RoleOwner, TerrainEdit) {
+		t.Fatal("resident owner must not receive terrain editing by default")
+	}
+	if Allows(WorldTypeResident, RoleOwner, CommerceManage) {
+		t.Fatal("resident owner must not receive commercial operations by default")
+	}
+}
+
+func TestCommercialOwnerReceivesAuthoringCapabilities(t *testing.T) {
+	for _, capability := range []Capability{TerrainEdit, EnvironmentEdit, SceneEditAnyObject, StaffManage, EventManage, CommerceManage} {
+		if !Allows(WorldTypeCommercial, RoleOwner, capability) {
+			t.Errorf("commercial owner should receive %q", capability)
+		}
+	}
+}
+
+func TestRoleCapabilitiesAreScoped(t *testing.T) {
+	if Allows(WorldTypeCommercial, RoleVisitor, TerrainEdit) {
+		t.Fatal("visitor must not edit terrain")
+	}
+	if Allows(WorldTypeCommercial, RoleResident, StaffManage) {
+		t.Fatal("resident role must not manage commercial staff")
+	}
+	if Allows(WorldTypeCommercial, RoleEditor, OwnershipTransfer) {
+		t.Fatal("editor must not transfer world ownership")
+	}
+	if !Allows(WorldTypeCommercial, RoleEditor, TerrainEdit) {
+		t.Fatal("commercial editor should receive terrain editing in baseline profile")
+	}
+}
+
+func TestUnknownWorldTypeAndRoleDenyByDefault(t *testing.T) {
+	if Allows("unknown", RoleOwner, WorldView) {
+		t.Fatal("unknown world type must deny by default")
+	}
+	if Allows(WorldTypeCommercial, Role("unknown"), WorldView) {
+		t.Fatal("unknown role must deny by default")
+	}
+}
