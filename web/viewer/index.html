@@ -67,8 +67,14 @@
       .querySelector('meta[name="inrealm-cloud-api-base"]')
       ?.content.trim();
     const cloudApiBase = new URL(configuredApiBase || location.origin, location.href);
+    if (!['http:', 'https:'].includes(cloudApiBase.protocol)) {
+      throw new Error('Cloud API base URL must use HTTP or HTTPS.');
+    }
     if (cloudApiBase.username || cloudApiBase.password) {
       throw new Error('Cloud API base URL must not contain credentials.');
+    }
+    if (cloudApiBase.pathname !== '/' || cloudApiBase.search || cloudApiBase.hash) {
+      throw new Error('Cloud API base URL must be an origin without a path, query, or fragment.');
     }
     if (location.protocol === 'https:' && cloudApiBase.protocol !== 'https:') {
       throw new Error('An HTTPS Viewer requires an HTTPS Cloud API URL.');
