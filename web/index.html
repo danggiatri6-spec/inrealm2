@@ -13,6 +13,57 @@
         <div id="scene-title" class="scene-title">Scene Preview</div>
         <span class="readonly">READ ONLY</span>
       </header>
+      <main id="manager" class="manager hidden">
+        <section class="manager-card">
+          <h1>Owner workspace</h1>
+          <p class="muted">Development authentication. The token stays in memory and is not saved in this browser.</p>
+          <div class="form-row">
+            <label for="owner-token">InRealm2 owner bearer token</label>
+            <input id="owner-token" type="password" autocomplete="off" placeholder="Paste development owner token" />
+            <button id="connect-owner" type="button">Connect</button>
+          </div>
+          <div id="manager-status" class="manager-status" role="status">Connect to load your Scenes.</div>
+        </section>
+        <section class="manager-card">
+          <h2>Create Scene</h2>
+          <form id="create-scene-form">
+            <label for="new-scene-title">Scene title</label>
+            <input id="new-scene-title" required maxlength="160" placeholder="My panorama Scene" />
+            <label for="new-scene-description">Description</label>
+            <textarea id="new-scene-description" maxlength="4000" rows="2" placeholder="Optional description"></textarea>
+            <label for="new-scene-visibility">Visibility</label>
+            <select id="new-scene-visibility">
+              <option value="private">Private</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="public">Public</option>
+            </select>
+            <button type="submit">Create Scene</button>
+          </form>
+        </section>
+        <section class="manager-card">
+          <div class="manager-heading">
+            <div><h2>Your Scenes</h2><p class="muted">Upload a 2:1 equirectangular panorama, publish a revision, then bind it to an SL parcel.</p></div>
+            <button id="refresh-scenes" type="button" class="secondary">Refresh</button>
+          </div>
+          <div id="scene-list" class="scene-list"><p class="muted">No Scenes loaded.</p></div>
+        </section>
+        <section id="parcel-binding-card" class="manager-card hidden">
+          <h2>Bind Scene to Second Life parcel</h2>
+          <p id="binding-scene-label" class="muted"></p>
+          <form id="parcel-binding-form">
+            <label for="binding-grid">Grid ID</label>
+            <input id="binding-grid" value="agni" required maxlength="32" />
+            <label for="binding-region-id">Region UUID</label>
+            <input id="binding-region-id" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+            <label for="binding-region-handle">Region handle</label>
+            <input id="binding-region-handle" type="number" min="0" step="1" required />
+            <label for="binding-parcel-id">Parcel UUID</label>
+            <input id="binding-parcel-id" required placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+            <button type="submit">Save parcel binding</button>
+            <button id="cancel-binding" type="button" class="secondary">Cancel</button>
+          </form>
+        </section>
+      </main>
       <main id="viewport">
         <div id="loading" class="notice">Loading Scene preview…</div>
         <div id="error" class="notice error hidden"></div>
