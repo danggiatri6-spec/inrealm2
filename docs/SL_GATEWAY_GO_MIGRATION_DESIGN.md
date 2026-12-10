@@ -81,7 +81,7 @@ Keep these routes initially:
 | GET | `/api/v1/bindings` | List caller-authorized bindings |
 | PATCH | `/api/v1/bindings/{id}` | Enable/disable or update binding |
 | POST | `/api/v1/sl/region-presence` | LSL-authenticated region handoff |
-| GET | `/api/v1/sl/handoff/{ticket}` | Redeem ticket once and return read-only preview bootstrap |
+| GET | `/api/v1/preview/{ticket}` | Redeem ticket once and return read-only preview bootstrap |
 
 Presence request compatibility:
 
@@ -98,7 +98,7 @@ Header: `X-InRealm-Gateway: <gateway-token>`.
 
 The backend must resolve the binding by the authenticated gateway and canonical region identity. `gateway_owner_id` may be checked against the configured external SL prim owner if an explicit binding field is added, but it is never proof of an InRealm account or authorization. If region name/corner is ambiguous or no exact binding exists, fail closed with 404/409; never fall back to the newest binding.
 
-Keep the current LSL-compatible success shape during migration:
+Keep the existing browser bootstrap contract during migration: the LSL URL remains `/preview/<opaque-ticket>` (the browser shell), and that shell fetches `GET /api/v1/preview/<opaque-ticket>` exactly once to obtain the read-only bootstrap. Do not introduce a second competing handoff redemption route.\n\nKeep the current LSL-compatible success shape during migration:
 
 ```json
 {
