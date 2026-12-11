@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "web/viewer/index.html"
+      - "web/owner/index.html"
+      - "docs/development/owner-console-guide.md"
       - "docs/integrations/viewer-cloud-deployment.md"
       - ".github/workflows/viewer-cloud-api-check.yml"
 
@@ -42,5 +44,17 @@ jobs:
           if not match:
               raise SystemExit("Viewer module script not found")
           Path("/tmp/inrealm-viewer.mjs").write_text(match.group(1), encoding="utf-8")
+
+          owner = Path("web/owner/index.html").read_text(encoding="utf-8")
+          assert "new URL(raw)" in owner
+          assert "url.protocol !== 'https:' && !localHttp" in owner
+          assert "url.username || url.password" in owner
+          assert "url.search || url.hash" in owner
+          assert "return url.origin" in owner
+          owner_match = re.search(r'<script>(.*?)</script>', owner, re.S)
+          if not owner_match:
+              raise SystemExit("Owner Console script not found")
+          Path("/tmp/inrealm-owner.js").write_text(owner_match.group(1), encoding="utf-8")
           PY
           node --check /tmp/inrealm-viewer.mjs
+          node --check /tmp/inrealm-owner.js
