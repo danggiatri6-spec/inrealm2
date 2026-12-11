@@ -84,11 +84,11 @@
   <div class="card">
     <h2>Scene assets and revisions</h2>
     <p class="muted">Upload one referenced file at a time, then create an immutable revision from the manifest. GLB is preferred; environment images should be 2:1 equirectangular panoramas.</p>
-    <label>Asset path (must match manifest exactly)</label>
-    <input id="assetPath" value="assets/environment/ocean.jpg" />
-    <label>Asset file</label>
-    <input id="assetFile" type="file" />
-    <button onclick="runAction(uploadAsset, this)">Upload asset</button>
+    <label>Asset directory (must match the Manifest path prefix)</label>
+    <input id="assetPath" value="assets/environment" />
+    <label>Asset files (multiple files upload sequentially into this directory)</label>
+    <input id="assetFile" type="file" multiple />
+    <button onclick="runAction(uploadAsset, this)">Upload selected files</button>
     <button class="secondary" onclick="runAction(listSceneAssets, this)">Refresh asset inventory</button>
     <section id="sceneAssetInventory" class="diff-panel" aria-live="polite" hidden></section>
     <details open class="diff-panel" style="margin:12px 0">
@@ -315,17 +315,30 @@
 
     async function uploadAsset() {
       const id = document.getElementById('sceneId').value.trim();
-      const path = document.getElementById('assetPath').value.trim();
-      const file = document.getElementById('assetFile').files[0];
-      if (!id || !path || !file) { log('Scene ID, asset path and file are required.'); return; }
-      const form = new FormData();
-      form.append('file', file);
-      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' + path.split('/').map(encodeURIComponent).join('/'), {
-        method: 'PUT', headers: headers(false), body: form
-      });
-      const j = r.data;
-      log({ status: r.status, result: j });
+      const prefix = document.getElementById('assetPath').value.trim().replace(/\\/+$/, '');
+      const files = Array.from(document.getElementById('assetFile').files || []);
+      if (!id || !prefix || files.length === 0) {
+        log('Scene ID, asset directory and at least one file are required.');
+        return;
+      }
+      const results = [];
+      for (const file of files) {
+        const path = prefix + '/' + file.name;
+        const form = new FormData();
+        form.append('file', file);
+        try {
+          const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' +
+            path.split('/').map(encodeURIComponent).join('/'), {
+              method: 'PUT', headers: headers(false), body: form
+            });
+          results.push({ path, status: r.status, ok: true });
+        } catch (error) {
+          results.push({ path, ok: false, error: String(error) });
+        }
+      }
       await listSceneAssets();
+      log({ batch_upload_complete: true, uploaded: results.filter(x => x.ok).length,
+        failed: results.filter(x => !x.ok).length, results });
     }
     function modelField(label, value, placeholder, type = 'text') {
       const wrap = document.createElement('div');
