@@ -13,6 +13,10 @@ This repository currently contains the Scene Pack v1 contract, shared data contr
 | SL integration | [SL region presence API](integrations/sl-region-presence-api-v1.md) | LSL gateway handoff |
 | API / asset pipeline | [Scene asset delivery contract](contracts/scene-asset-panorama-delivery-v1.md) | Immutable revision and scoped asset delivery expectations |
 
+## API reference
+
+The implementation-aligned endpoint, authentication, request/response and error contract is maintained in the Cloud repository: [HTTP API Contract v1](https://github.com/danggiatri6-spec/inrealm2-cloud/blob/migration/backend-import/docs/contracts/http-api-v1.md). The Cloud route handlers and schemas remain authoritative for live behavior.
+
 ## Backend development
 
 The backend developer guide is maintained in the separate Cloud repository: [Cloud backend developer guide](https://github.com/danggiatri6-spec/inrealm2-cloud/blob/migration/backend-import/docs/development/backend-developer-guide.md). The Cloud migration PR is still under review.
