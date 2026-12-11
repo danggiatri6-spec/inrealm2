@@ -114,3 +114,8 @@ Before turning this helper into a production owner application:
 8. document and test CSRF/CORS/authentication decisions before using cookies or credentialed cross-origin requests.
 
 Keep the Owner Console separate from the public visitor Viewer. Owner credentials must never be passed to the Viewer or embedded in preview links.
+
+
+### Read-only object integrity audit
+
+After loading a Scene's asset inventory, set the integrity-audit offset (initially 0) and choose **Audit next 50 referenced blobs**. Cloud reads and hashes the actual stored bytes for up to 50 distinct digests referenced by this Scene's uploads or immutable revisions. The result shows verified, missing, corrupt or unavailable status, plus each digest's paths and referencing revision numbers. The offset advances automatically for the next page. The endpoint is Owner-authenticated, Scene-owner scoped and rate limited. It performs no database or object-store writes and never deletes objects. An unavailable result means the storage provider could not be checked; it is not proof that the object is missing. No repair workflow is exposed yet.
