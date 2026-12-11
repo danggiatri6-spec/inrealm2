@@ -20,6 +20,15 @@
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     @media (max-width: 700px) { .row { grid-template-columns: 1fr; } }
     .card { border: 1px solid #243041; border-radius: 12px; padding: 16px; margin: 16px 0; background: #141922; }
+    .diff-panel { margin-top: 14px; border: 1px solid #2b394b; border-radius: 10px; padding: 14px; background: #10151d; }
+    .diff-panel h3 { font-size: 1rem; margin: 14px 0 8px; }
+    .diff-panel h3:first-child { margin-top: 0; }
+    .diff-summary { color: #aeb9c7; font-size: .88rem; margin-bottom: 10px; }
+    .diff-list { list-style: none; padding: 0; margin: 0; }
+    .diff-list li { padding: 8px 0; border-top: 1px solid #243041; overflow-wrap: anywhere; }
+    .diff-path { font-family: ui-monospace, monospace; color: #e8eaed; }
+    .diff-detail { display: block; color: #9aa3af; font: 12px ui-monospace, monospace; margin-top: 4px; overflow-wrap: anywhere; }
+    .diff-empty { color: #9aa3af; font-size: .9rem; }
   </style>
 </head>
 <body>
@@ -105,6 +114,7 @@
     <label>Compare to revision</label>
     <input id="compareToRevision" inputmode="numeric" placeholder="Newer revision number" />
     <button class="secondary" onclick="runAction(compareRevisions, this)">Compare revisions</button>
+    <section id="revisionCompareOutput" class="diff-panel" aria-live="polite" hidden></section>
     <label>Historical revision number</label>
     <input id="revisionNumber" inputmode="numeric" placeholder="Revision number" />
     <button class="secondary" onclick="runAction(restoreRevision, this)">Restore selected revision as new revision</button>
@@ -236,6 +246,74 @@
       });
       log(r.data);
     }
+    function appendDiffSection(panel, heading, items, renderItem) {
+      const sectionTitle = document.createElement('h3');
+      sectionTitle.textContent = heading + ' (' + items.length + ')';
+      panel.appendChild(sectionTitle);
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'diff-empty';
+        empty.textContent = 'No changes';
+        panel.appendChild(empty);
+        return;
+      }
+      const list = document.createElement('ul');
+      list.className = 'diff-list';
+      for (const item of items) {
+        const row = document.createElement('li');
+        renderItem(row, item);
+        list.appendChild(row);
+      }
+      panel.appendChild(list);
+    }
+
+    function appendDiffText(parent, value, className) {
+      const node = document.createElement('span');
+      if (className) node.className = className;
+      node.textContent = value == null ? '—' : String(value);
+      parent.appendChild(node);
+      return node;
+    }
+
+    function renderRevisionCompare(data) {
+      const panel = document.getElementById('revisionCompareOutput');
+      panel.replaceChildren();
+      panel.hidden = false;
+      const from = data.from_revision ?? data.from_revision_number ?? '?';
+      const to = data.to_revision ?? data.to_revision_number ?? '?';
+      const summary = document.createElement('p');
+      summary.className = 'diff-summary';
+      summary.textContent = 'Revision ' + from + ' → ' + to + ' · Read-only comparison';
+      panel.appendChild(summary);
+
+      const paths = Array.isArray(data.manifest_changed_paths) ? data.manifest_changed_paths : [];
+      const added = Array.isArray(data.assets_added) ? data.assets_added : [];
+      const removed = Array.isArray(data.assets_removed) ? data.assets_removed : [];
+      const changed = Array.isArray(data.assets_changed) ? data.assets_changed : [];
+
+      appendDiffSection(panel, 'Manifest paths changed', paths, (row, path) => {
+        appendDiffText(row, path, 'diff-path');
+      });
+      appendDiffSection(panel, 'Assets added', added, (row, asset) => {
+        appendDiffText(row, typeof asset === 'string' ? asset : asset.path, 'diff-path');
+        if (asset && typeof asset === 'object' && asset.sha256) appendDiffText(row, 'SHA-256: ' + asset.sha256, 'diff-detail');
+      });
+      appendDiffSection(panel, 'Assets removed', removed, (row, asset) => {
+        appendDiffText(row, typeof asset === 'string' ? asset : asset.path, 'diff-path');
+        if (asset && typeof asset === 'object' && asset.sha256) appendDiffText(row, 'SHA-256: ' + asset.sha256, 'diff-detail');
+      });
+      appendDiffSection(panel, 'Assets changed', changed, (row, asset) => {
+        appendDiffText(row, asset.path, 'diff-path');
+        appendDiffText(row, 'From SHA-256: ' + (asset.from_sha256 || '—'), 'diff-detail');
+        appendDiffText(row, 'To SHA-256: ' + (asset.to_sha256 || '—'), 'diff-detail');
+      });
+      const changedCount = paths.length + added.length + removed.length + changed.length;
+      const footer = document.createElement('p');
+      footer.className = 'diff-summary';
+      footer.textContent = changedCount ? changedCount + ' reported change item(s).' : 'The two revisions are identical for the compared manifest and asset snapshot.';
+      panel.appendChild(footer);
+    }
+
     async function compareRevisions() {
       const id = document.getElementById('sceneId').value.trim();
       const from = document.getElementById('compareFromRevision').value.trim();
@@ -247,7 +325,9 @@
       const url = base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions/' +
         encodeURIComponent(from) + '/compare/' + encodeURIComponent(to);
       const r = await apiFetch(url, { headers: headers(false) });
-      log(r.data);
+      if (!r.data || typeof r.data !== 'object') throw new Error('Cloud returned an invalid revision comparison response.');
+      renderRevisionCompare(r.data);
+      log({ comparison_rendered: true, from_revision: from, to_revision: to });
     }
     async function restoreRevision() {
       const id = document.getElementById('sceneId').value.trim();
