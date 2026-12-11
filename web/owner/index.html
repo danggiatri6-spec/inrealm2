@@ -48,6 +48,14 @@
           <option value="published">published</option>
         </select>
       </div>
+      <div>
+        <label>Visibility</label>
+        <select id="visibility">
+          <option value="private">private</option>
+          <option value="unlisted">unlisted</option>
+          <option value="public">public</option>
+        </select>
+      </div>
     </div>
     <button onclick="setStatus()">Update status</button>
     <button class="secondary" onclick="createGateway()">Create gateway</button>
@@ -113,7 +121,7 @@
     async function createScene() {
       const r = await fetch(base() + '/api/v1/scenes', {
         method: 'POST', headers: headers(),
-        body: JSON.stringify({ title: 'Untitled Scene', visibility: 'private' })
+        body: JSON.stringify({ title: 'Untitled Scene', visibility: document.getElementById('visibility').value })
       });
       const j = await r.json();
       if (j.id) document.getElementById('sceneId').value = j.id;
@@ -123,7 +131,10 @@
       const id = document.getElementById('sceneId').value;
       const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id), {
         method: 'PATCH', headers: headers(),
-        body: JSON.stringify({ status: document.getElementById('status').value })
+        body: JSON.stringify({
+          status: document.getElementById('status').value,
+          visibility: document.getElementById('visibility').value
+        })
       });
       log(await r.json());
     }
