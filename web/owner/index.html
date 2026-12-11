@@ -112,7 +112,21 @@
       if (json) h['Content-Type'] = 'application/json';
       return h;
     }
-    function base() { return document.getElementById('base').value.replace(/\/$/, ''); }
+    function base() {
+      const raw = document.getElementById('base').value.trim();
+      let url;
+      try { url = new URL(raw); }
+      catch (_) { throw new Error('API base must be a valid absolute URL.'); }
+      const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+      const localHttp = url.protocol === 'http:' && localHosts.has(url.hostname);
+      if (url.protocol !== 'https:' && !localHttp) {
+        throw new Error('API base must use HTTPS (HTTP is allowed only for localhost development).');
+      }
+      if (url.username || url.password || (url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
+        throw new Error('API base must be an origin only: no credentials, path, query or fragment.');
+      }
+      return url.origin;
+    }
 
     async function listScenes() {
       const r = await fetch(base() + '/api/v1/scenes', { headers: headers(false) });
