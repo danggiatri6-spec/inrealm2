@@ -63,6 +63,11 @@
     <button class="secondary" onclick="runAction(revokeGateway, this)">Revoke selected gateway</button>
     <button class="secondary" onclick="runAction(bindGateway, this)">Bind gateway → scene</button>
     <button class="secondary" onclick="runAction(listBindings, this)">List bindings</button>
+    <label>Binding ID (from List bindings)</label>
+    <input id="bindingId" inputmode="numeric" placeholder="Binding ID" />
+    <button class="secondary" onclick="runAction(enableBinding, this)">Enable selected binding</button>
+    <button class="secondary" onclick="runAction(disableBinding, this)">Disable selected binding</button>
+    <button class="secondary" onclick="runAction(deleteBinding, this)">Delete selected binding</button>
   </div>
 
   <div class="card">
@@ -249,6 +254,30 @@
     async function listBindings() {
       const r = await apiFetch(base() + '/api/v1/bindings', { headers: headers(false) });
       log(r.data);
+    }
+    async function setBindingEnabled(enabled) {
+      const id = document.getElementById('bindingId').value.trim();
+      if (!/^\\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
+      const r = await apiFetch(base() + '/api/v1/bindings/' + encodeURIComponent(id), {
+        method: 'PATCH', headers: headers(),
+        body: JSON.stringify({ enabled })
+      });
+      log(r.data);
+    }
+    async function disableBinding() {
+      return setBindingEnabled(false);
+    }
+    async function enableBinding() {
+      return setBindingEnabled(true);
+    }
+    async function deleteBinding() {
+      const id = document.getElementById('bindingId').value.trim();
+      if (!/^\\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
+      if (!confirm('Delete this region binding? New SL presence handoffs will stop matching it.')) return;
+      await apiFetch(base() + '/api/v1/bindings/' + encodeURIComponent(id), {
+        method: 'DELETE', headers: headers()
+      });
+      log({ deleted_binding_id: Number(id) });
     }
     async function bindGateway() {
       const r = await apiFetch(base() + '/api/v1/bindings', {
