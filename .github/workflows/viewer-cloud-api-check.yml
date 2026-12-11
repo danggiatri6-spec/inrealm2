@@ -51,6 +51,22 @@ jobs:
           assert "url.username || url.password" in owner
           assert "url.search || url.hash" in owner
           assert "return url.origin" in owner
+          assert "async function apiFetch" in owner
+          assert "redirect: 'error'" in owner
+          assert "controller.abort(), 20000" in owner
+          assert "Owner API key is required." in owner
+          owner_script = re.search(r'<script>(.*?)</script>', owner, re.S)
+          if not owner_script:
+              raise SystemExit("Owner Console script not found")
+          owner_js = owner_script.group(1)
+          if "const response = await apiFetch(url" in owner_js:
+              raise SystemExit("apiFetch must call fetch, not itself")
+          if "await fetch(" not in owner_js:
+              raise SystemExit("apiFetch fetch implementation missing")
+          if "await r.json()" in owner_js:
+              raise SystemExit("Owner actions must use shared response parsing")
+          if owner_js.count("await apiFetch(") < 8:
+              raise SystemExit("Not all Owner API actions use apiFetch")
           owner_match = re.search(r'<script>(.*?)</script>', owner, re.S)
           if not owner_match:
               raise SystemExit("Owner Console script not found")
