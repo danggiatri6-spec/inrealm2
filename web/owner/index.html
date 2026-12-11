@@ -55,6 +55,38 @@
   </div>
 
   <div class="card">
+    <h2>Scene assets and revisions</h2>
+    <p class="muted">Upload one referenced file at a time, then create an immutable revision from the manifest. GLB is preferred; environment images should be 2:1 equirectangular panoramas.</p>
+    <label>Asset path (must match manifest exactly)</label>
+    <input id="assetPath" value="assets/environment/ocean.jpg" />
+    <label>Asset file</label>
+    <input id="assetFile" type="file" />
+    <button onclick="uploadAsset()">Upload asset</button>
+    <label>Scene Pack v1 manifest JSON</label>
+    <textarea id="manifest" rows="18" style="font-family:ui-monospace,monospace">{
+  "format": "inrealm-scene-pack",
+  "formatVersion": 1,
+  "scene": {
+    "id": "scene_example",
+    "title": "My Scene",
+    "description": "A private scene"
+  },
+  "content": {
+    "environment": {
+      "type": "equirectangular",
+      "image": "assets/environment/ocean.jpg",
+      "rotationDegrees": 0,
+      "exposure": 1
+    },
+    "models": []
+  }
+}</textarea>
+    <button class="secondary" onclick="loadManifestExample()">Reset example manifest</button>
+    <button onclick="createRevision()">Create revision</button>
+    <p class="muted">After upload, the file path must be referenced by the manifest. Revision creation validates the manifest and all referenced assets; publishing is a separate status change.</p>
+  </div>
+
+  <div class="card">
     <label>Gateway ID</label>
     <input id="gatewayId" />
     <label>Gateway token (from create response)</label>
@@ -95,6 +127,38 @@
       });
       log(await r.json());
     }
+    async function uploadAsset() {
+      const id = document.getElementById('sceneId').value.trim();
+      const path = document.getElementById('assetPath').value.trim();
+      const file = document.getElementById('assetFile').files[0];
+      if (!id || !path || !file) { log('Scene ID, asset path and file are required.'); return; }
+      const form = new FormData();
+      form.append('file', file);
+      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' + path.split('/').map(encodeURIComponent).join('/'), {
+        method: 'PUT', headers: { 'X-API-Key': document.getElementById('key').value }, body: form
+      });
+      const j = await r.json();
+      log({ status: r.status, result: j });
+    }
+    async function createRevision() {
+      const id = document.getElementById('sceneId').value.trim();
+      if (!id) { log('Scene ID is required.'); return; }
+      let manifest;
+      try { manifest = JSON.parse(document.getElementById('manifest').value); }
+      catch (e) { log('Manifest JSON is invalid: ' + e.message); return; }
+      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
+        method: 'POST', headers: headers(), body: JSON.stringify({ manifest })
+      });
+      log({ status: r.status, result: await r.json() });
+    }
+    function loadManifestExample() {
+      document.getElementById('manifest').value = JSON.stringify({
+        format: 'inrealm-scene-pack', formatVersion: 1,
+        scene: { id: 'scene_example', title: 'My Scene', description: 'A private scene' },
+        content: { environment: { type: 'equirectangular', image: 'assets/environment/ocean.jpg', rotationDegrees: 0, exposure: 1 }, models: [] }
+      }, null, 2);
+    }
+
     async function createGateway() {
       const r = await fetch(base() + '/api/v1/gateways', {
         method: 'POST', headers: headers(),
