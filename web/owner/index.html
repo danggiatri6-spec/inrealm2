@@ -101,7 +101,7 @@
     <label>Gateway ID</label>
     <input id="gatewayId" />
     <label>Gateway token (from create response)</label>
-    <input id="gatewayToken" />
+    <input id="gatewayToken" type="password" autocomplete="off" />
     <button onclick="runAction(simulatePresence, this)">Simulate SL presence</button>
   </div>
 
@@ -263,11 +263,13 @@
       log(r.data);
     }
     async function simulatePresence() {
+      const token = document.getElementById('gatewayToken').value.trim();
+      if (!token) throw new Error('Gateway token is required.');
       const r = await apiFetch(base() + '/api/v1/sl/region-presence', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-InRealm-Gateway': document.getElementById('gatewayToken').value.trim()
+          'X-InRealm-Gateway': token
         },
         body: JSON.stringify({
           region_name: 'Local',
