@@ -94,6 +94,17 @@
     <input id="assetAuditOffset" type="number" min="0" step="50" value="0" />
     <button class="secondary" onclick="runAction(auditSceneAssets, this)">Audit next 50 referenced blobs</button>
     <section id="assetIntegrityAudit" class="diff-panel" aria-live="polite" hidden></section>
+    <details class="diff-panel">
+      <summary style="cursor:pointer;font-weight:600">Repair one immutable revision asset</summary>
+      <p class="muted">Only restore bytes that exactly match an existing Scene Revision SHA-256 and size. This does not change revision history or quota records.</p>
+      <label>Historical asset path</label><input id="repairAssetPath" placeholder="assets/models/example.glb" />
+      <div class="row">
+        <div><label>Revision number</label><input id="repairRevisionNumber" type="number" min="1" step="1" /></div>
+        <div><label>Expected SHA-256</label><input id="repairSha256" placeholder="64 lowercase hex characters" /></div>
+      </div>
+      <label>Exact replacement file</label><input id="repairAssetFile" type="file" />
+      <button class="secondary" onclick="runAction(repairSceneAsset, this)">Verify and restore exact bytes</button>
+    </details>
     <section id="sceneAssetInventory" class="diff-panel" aria-live="polite" hidden></section>
     <details open class="diff-panel" style="margin:12px 0">
       <summary style="cursor:pointer;font-weight:600">Structured Scene Pack editor</summary>
@@ -351,6 +362,28 @@
         verified_count: data.verified_count, missing_count: data.missing_count,
         corrupt_count: data.corrupt_count, unavailable_count: data.unavailable_count,
         has_more: data.has_more });
+    }
+
+    async function repairSceneAsset() {
+      const id = document.getElementById('sceneId').value.trim();
+      const assetPath = document.getElementById('repairAssetPath').value.trim();
+      const revision = Number(document.getElementById('repairRevisionNumber').value);
+      const digest = document.getElementById('repairSha256').value.trim();
+      const file = document.getElementById('repairAssetFile').files?.[0];
+      if (!id || !assetPath || !Number.isSafeInteger(revision) || revision < 1 || !/^[0-9a-f]{64}$/.test(digest) || !file) {
+        throw new Error('Scene, asset path, positive revision, 64-character SHA-256 and replacement file are required.');
+      }
+      if (!confirm('Restore this object only if its bytes match the immutable revision SHA-256? Existing history and quota records will not be changed.')) return;
+      const form = new FormData();
+      form.append('file', file);
+      const url = base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/repair/' +
+        assetPath.split('/').map(encodeURIComponent).join('/') +
+        '?revision_number=' + encodeURIComponent(String(revision)) + '&sha256=' + encodeURIComponent(digest);
+      const r = await apiFetch(url, { method: 'POST', headers: headers(false), body: form });
+      log({ repair_complete: true, result: r.data });
+      document.getElementById('assetAuditOffset').value = '0';
+      await auditSceneAssets();
+      await listSceneAssets();
     }
 
     async function uploadAsset() {
