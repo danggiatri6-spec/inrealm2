@@ -59,7 +59,10 @@
     </div>
     <button onclick="runAction(setStatus, this)">Update status</button>
     <button class="secondary" onclick="runAction(createGateway, this)">Create gateway</button>
+    <button class="secondary" onclick="runAction(listGateways, this)">List gateways</button>
+    <button class="secondary" onclick="runAction(revokeGateway, this)">Revoke selected gateway</button>
     <button class="secondary" onclick="runAction(bindGateway, this)">Bind gateway → scene</button>
+    <button class="secondary" onclick="runAction(listBindings, this)">List bindings</button>
   </div>
 
   <div class="card">
@@ -228,6 +231,24 @@
       if (j.id) document.getElementById('gatewayId').value = j.id;
       if (j.token) document.getElementById('gatewayToken').value = j.token;
       log(j);
+    }
+    async function listGateways() {
+      const r = await apiFetch(base() + '/api/v1/gateways', { headers: headers(false) });
+      log(r.data);
+    }
+    async function revokeGateway() {
+      const id = document.getElementById('gatewayId').value.trim();
+      if (!id) throw new Error('Gateway ID is required.');
+      if (!confirm('Revoke this gateway? Its region-presence and asset access will stop.')) return;
+      const r = await apiFetch(base() + '/api/v1/gateways/' + encodeURIComponent(id) + '/revoke', {
+        method: 'POST', headers: headers()
+      });
+      document.getElementById('gatewayToken').value = '';
+      log(r.data);
+    }
+    async function listBindings() {
+      const r = await apiFetch(base() + '/api/v1/bindings', { headers: headers(false) });
+      log(r.data);
     }
     async function bindGateway() {
       const r = await apiFetch(base() + '/api/v1/bindings', {
