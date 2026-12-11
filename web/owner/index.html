@@ -315,7 +315,7 @@
 
     async function uploadAsset() {
       const id = document.getElementById('sceneId').value.trim();
-      const prefix = document.getElementById('assetPath').value.trim().replace(/\\/+$/, '');
+      const prefix = document.getElementById('assetPath').value.trim().replace(/\/+$/, '');
       const files = Array.from(document.getElementById('assetFile').files || []);
       if (!id || !prefix || files.length === 0) {
         log('Scene ID, asset directory and at least one file are required.');
