@@ -247,6 +247,33 @@
       note.className = 'diff-summary';
       note.textContent = 'This inventory reports database metadata and revision references only; it does not verify object-store availability or digest integrity. No delete action is available.';
       panel.appendChild(note);
+      const revision = document.createElement('p');
+      revision.className = 'diff-summary';
+      revision.textContent = 'Current revision: ' + String(data.current_revision ?? 0);
+      panel.appendChild(revision);
+      if (data.manifest_validation_error) {
+        const invalid = document.createElement('p');
+        invalid.className = 'diff-empty';
+        invalid.textContent = 'Manifest validation error: ' + data.manifest_validation_error;
+        panel.appendChild(invalid);
+      }
+      const missingLinks = Array.isArray(data.manifest_missing_revision_links) ? data.manifest_missing_revision_links : [];
+      const missingMetadata = Array.isArray(data.manifest_missing_metadata_assets) ? data.manifest_missing_metadata_assets : [];
+      const refs = Array.isArray(data.manifest_references) ? data.manifest_references : [];
+      const refSummary = document.createElement('p');
+      refSummary.className = 'diff-summary';
+      refSummary.textContent = 'Current Manifest references: ' + refs.length +
+        ' · missing revision links: ' + missingLinks.length +
+        ' · missing upload metadata: ' + missingMetadata.length;
+      panel.appendChild(refSummary);
+      for (const ref of refs) {
+        const line = document.createElement('div');
+        line.className = 'asset-meta';
+        const status = !ref.revision_linked ? 'MISSING CURRENT REVISION LINK' :
+          (!ref.upload_metadata_present ? 'REVISION LINK PRESENT; UPLOAD METADATA MISSING' : 'OK');
+        line.textContent = status + ' · ' + ref.path + (ref.sha256 ? ' · ' + ref.sha256 : '');
+        panel.appendChild(line);
+      }
       if (!Array.isArray(data.assets) || data.assets.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'diff-empty';
@@ -268,7 +295,8 @@
         meta.className = 'asset-meta';
         meta.textContent = String(asset.size_bytes ?? '—') + ' bytes · ' +
           (asset.media_type || 'unknown media type') + ' · ' +
-          (asset.referenced ? 'Referenced by revisions: ' + (asset.referenced_by_revisions || []).join(', ') : 'Not referenced by any revision');
+          (asset.referenced ? 'Referenced by revisions: ' + (asset.referenced_by_revisions || []).join(', ') : 'Not referenced by any revision') +
+          (asset.current_revision_referenced ? ' · USED BY CURRENT REVISION' : '');
         entry.appendChild(meta);
         panel.appendChild(entry);
       }
