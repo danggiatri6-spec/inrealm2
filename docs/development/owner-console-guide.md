@@ -12,10 +12,10 @@ The page currently provides a small set of direct Cloud API operations:
 - author/edit a Scene Pack v1 manifest in JSON and create an immutable Scene Revision;
 - create a gateway and display its one-time token;
 - list gateways and revoke the selected gateway;
-- bind a gateway to the selected Scene and list current bindings;
+- bind a gateway to the selected Scene, list bindings, enable/disable a selected binding, and delete a selected binding;
 - simulate an SL region-presence request using the gateway token and open the returned preview URL.
 
-It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, revision history/diff, credential provisioning/revocation, gateway rotation, binding update/deletion, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
+It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, revision history/diff, credential provisioning/revocation, gateway rotation, binding region-identity editing, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
 
 ## 2. Implementation structure
 
@@ -47,6 +47,8 @@ There is no frontend framework, package manager, bundler, router, shared API cli
 | List gateways | `GET /api/v1/gateways` | `X-API-Key` |
 | Revoke gateway | `POST /api/v1/gateways/{id}/revoke` | `X-API-Key` |
 | List bindings | `GET /api/v1/bindings` | `X-API-Key` |
+| Enable/disable binding | `PATCH /api/v1/bindings/{id}` with `{enabled}` | `X-API-Key` |
+| Delete binding | `DELETE /api/v1/bindings/{id}` | `X-API-Key` |
 | Bind gateway | `POST /api/v1/bindings` | `X-API-Key` |
 | Simulate presence | `POST /api/v1/sl/region-presence` | `X-InRealm-Gateway` |
 
@@ -69,11 +71,11 @@ This page is served as static JavaScript and is not a secure production credenti
 - The default API base is a local-development URL. No default Owner API key is prefilled; operators must paste a key for each page session.
 - The page validates the API base format and protocol before attaching the owner key, but this is only a client-side guardrail: operators must still enter a trusted Cloud origin, and Cloud must continue enforcing authentication, authorization, CORS and TLS.
 - The page now has a shared request/error path, 20-second timeout, redirect rejection and per-button busy state. It still has no retry policy, request cancellation UI, or end-to-end browser coverage.
-- Some actions assume JSON responses; network errors and non-JSON failures are not presented consistently.
+- Binding mutation requires the numeric ID returned by List bindings. Enable/disable affects future SL presence handoffs; it does not invalidate visitor tickets or asset grants already issued. Use Gateway revocation for immediate invalidation of outstanding Gateway-bound access.
 - The page does not validate Scene ownership or gateway/Scene association locally; Cloud must enforce both.
 - The simulated presence payload uses fixed local test values. It is not an identity assertion for a real SL resident.
 - The page calls `window.open` on a successful response; browser popup policy may block it depending on user interaction timing.
-- It does not expose owner credential provisioning/revocation, binding update/deletion, or gateway rotation. Gateway revocation is now available from the helper.
+- It does not expose owner credential provisioning/revocation, binding region-identity editing, or gateway rotation. Binding enable/disable/delete and Gateway revocation are available from the helper.
 
 ### 5.1 Important preview prerequisite
 
@@ -96,7 +98,7 @@ Before turning this helper into a production owner application:
 3. add typed request/response schemas generated or checked against Cloud OpenAPI;
 4. handle non-2xx responses, timeouts, cancellation and retryable errors consistently;
 5. add Scene revision, asset upload and validation workflows without exposing storage internals;
-6. add gateway revoke/rotate and binding inspection flows;
+6. add gateway revoke/rotate and binding inspection/region-identity editing flows;
 7. add accessibility, responsive UI, confirmation for destructive/publication actions and automated browser tests;
 8. document and test CSRF/CORS/authentication decisions before using cookies or credentialed cross-origin requests.
 
