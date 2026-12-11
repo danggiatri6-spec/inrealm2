@@ -56,7 +56,7 @@ The exact request/response schemas are owned by the Cloud backend. Do not infer 
 
 The page's helper text says the owner key is held only in the page session. The current code does not write it to localStorage or sessionStorage. Do not add persistent storage, analytics, telemetry, URL query parameters or console logging for credentials.
 
-Gateway creation returns the raw gateway token once. The page displays it so a developer can copy it into a test LSL script. Treat it as a secret:
+Gateway creation returns the raw gateway token once. The page keeps it in a masked field for local testing; do not treat the helper as a secure secret vault. Treat it as a secret:
 - never commit it;
 - never paste it into a public issue or screenshot;
 - do not reuse it across unrelated test environments;
