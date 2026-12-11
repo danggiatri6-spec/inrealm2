@@ -87,6 +87,22 @@
     <label>Asset file</label>
     <input id="assetFile" type="file" />
     <button onclick="runAction(uploadAsset, this)">Upload asset</button>
+    <details open class="diff-panel" style="margin:12px 0">
+      <summary style="cursor:pointer;font-weight:600">Structured Scene Pack editor</summary>
+      <p class="muted">Edit common fields below. Use the JSON editor for advanced review; syncing from the form replaces the manifest with the supported v1 fields.</p>
+      <label>Scene title</label><input id="formSceneTitle" value="My Scene" maxlength="160" />
+      <label>Scene description</label><textarea id="formSceneDescription" rows="2" maxlength="4000">A private scene</textarea>
+      <label>Environment image asset path</label><input id="formEnvironmentImage" value="assets/environment/ocean.jpg" />
+      <div class="row">
+        <div><label>Environment rotation (degrees)</label><input id="formEnvironmentRotation" type="number" min="-360000" max="360000" step="any" value="0" /></div>
+        <div><label>Environment exposure</label><input id="formEnvironmentExposure" type="number" min="0.000001" max="64" step="any" value="1" /></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><strong>Static GLTF / GLB models</strong><button class="secondary" type="button" onclick="addModelRow()">Add model</button></div>
+      <div id="formModels"></div>
+      <button class="secondary" type="button" onclick="syncFormToManifest()">Apply form to JSON</button>
+      <button class="secondary" type="button" onclick="loadFormFromManifest()">Load JSON into form</button>
+      <p class="muted">Model transform defaults: position [0,0,0], quaternion [0,0,0,1], scale [1,1,1]. Paths must match uploaded asset paths exactly.</p>
+    </details>
     <label>Scene Pack v1 manifest JSON</label>
     <textarea id="manifest" rows="18" style="font-family:ui-monospace,monospace">{
   "format": "inrealm-scene-pack",
@@ -227,6 +243,89 @@
       const j = r.data;
       log({ status: r.status, result: j });
     }
+    function modelField(label, value, placeholder, type = 'text') {
+      const wrap = document.createElement('div');
+      const caption = document.createElement('label'); caption.textContent = label; wrap.appendChild(caption);
+      const input = document.createElement('input'); input.type = type; input.value = value ?? ''; input.placeholder = placeholder || ''; wrap.appendChild(input);
+      return { wrap, input };
+    }
+
+    function addModelRow(model = {}) {
+      const host = document.getElementById('formModels');
+      const card = document.createElement('div'); card.className = 'card';
+      const top = document.createElement('div'); top.className = 'row';
+      const id = modelField('Model ID', model.id || '', 'chair_01');
+      const name = modelField('Display name', model.name || '', 'Lounge chair');
+      const asset = modelField('Asset path', model.asset || '', 'assets/models/chair.glb');
+      top.append(id.wrap, name.wrap, asset.wrap); card.appendChild(top);
+      const transforms = document.createElement('div'); transforms.className = 'row';
+      const position = modelField('Position X, Y, Z', (model.position || [0,0,0]).join(', '), '0, 0, 0');
+      const rotation = modelField('Rotation quaternion X, Y, Z, W', (model.rotation || [0,0,0,1]).join(', '), '0, 0, 0, 1');
+      const scale = modelField('Scale X, Y, Z', (model.scale || [1,1,1]).join(', '), '1, 1, 1');
+      transforms.append(position.wrap, rotation.wrap, scale.wrap); card.appendChild(transforms);
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary'; remove.textContent = 'Remove model';
+      remove.addEventListener('click', () => card.remove()); card.appendChild(remove);
+      card._modelInputs = { id:id.input, name:name.input, asset:asset.input, position:position.input, rotation:rotation.input, scale:scale.input };
+      host.appendChild(card);
+    }
+
+    function parseVectorField(input, length, label) {
+      const values = input.value.split(',').map(part => Number(part.trim()));
+      if (values.length !== length || values.some(value => !Number.isFinite(value))) {
+        throw new Error(label + ' must contain exactly ' + length + ' finite comma-separated numbers.');
+      }
+      return values;
+    }
+
+    function syncFormToManifest() {
+      const title = document.getElementById('formSceneTitle').value.trim();
+      const description = document.getElementById('formSceneDescription').value;
+      const image = document.getElementById('formEnvironmentImage').value.trim();
+      const rotation = Number(document.getElementById('formEnvironmentRotation').value);
+      const exposure = Number(document.getElementById('formEnvironmentExposure').value);
+      if (!title || title.length > 160) throw new Error('Scene title is required and must be at most 160 characters.');
+      if (!image.startsWith('assets/environment/') || !/\\.(jpg|jpeg|png|webp)$/i.test(image)) throw new Error('Environment image must be JPG, PNG or WebP under assets/environment/.');
+      if (!Number.isFinite(rotation) || rotation < -360000 || rotation > 360000) throw new Error('Environment rotation is out of range.');
+      if (!Number.isFinite(exposure) || exposure <= 0 || exposure > 64) throw new Error('Environment exposure must be greater than 0 and at most 64.');
+      const sceneId = document.getElementById('sceneId').value.trim() || 'scene_example';
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(sceneId)) throw new Error('Scene ID may contain only letters, digits, underscore and hyphen (max 128).');
+      const models = [];
+      for (const card of document.querySelectorAll('#formModels .card')) {
+        const v = card._modelInputs;
+        const id = v.id.value.trim(), asset = v.asset.value.trim();
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('Each model needs a unique valid Model ID.');
+        if (!asset.startsWith('assets/models/') || !/\\.(gltf|glb)$/i.test(asset)) throw new Error('Model asset must be .gltf or .glb under assets/models/.');
+        const item = { id, asset, position:parseVectorField(v.position,3,'Position'), rotation:parseVectorField(v.rotation,4,'Rotation'), scale:parseVectorField(v.scale,3,'Scale') };
+        if (v.name.value.trim()) item.name = v.name.value.trim();
+        models.push(item);
+      }
+      if (new Set(models.map(model => model.id)).size !== models.length) throw new Error('Model IDs must be unique.');
+      const manifest = {
+        format:'inrealm-scene-pack', formatVersion:1,
+        scene:{ id:sceneId, title, description },
+        content:{ environment:{ type:'equirectangular', image, rotationDegrees:rotation, exposure }, models }
+      };
+      document.getElementById('manifest').value = JSON.stringify(manifest, null, 2);
+      log('Structured fields applied to Scene Pack JSON. Review the manifest and ensure every referenced asset has been uploaded before creating a revision.');
+    }
+
+    function loadFormFromManifest() {
+      let manifest;
+      try { manifest = JSON.parse(document.getElementById('manifest').value); }
+      catch (error) { throw new Error('Manifest JSON is invalid: ' + error.message); }
+      if (!manifest || manifest.format !== 'inrealm-scene-pack' || manifest.formatVersion !== 1 || !manifest.scene || !manifest.content) throw new Error('Expected a Scene Pack v1 manifest.');
+      document.getElementById('formSceneTitle').value = manifest.scene.title || '';
+      document.getElementById('formSceneDescription').value = manifest.scene.description || '';
+      const env = manifest.content.environment || {};
+      document.getElementById('formEnvironmentImage').value = env.image || '';
+      document.getElementById('formEnvironmentRotation').value = env.rotationDegrees ?? 0;
+      document.getElementById('formEnvironmentExposure').value = env.exposure ?? 1;
+      document.getElementById('sceneId').value = manifest.scene.id || '';
+      const host = document.getElementById('formModels'); host.replaceChildren();
+      for (const model of (Array.isArray(manifest.content.models) ? manifest.content.models : [])) addModelRow(model);
+      log('Supported Scene Pack fields loaded into the structured editor.');
+    }
+
     async function createRevision() {
       const id = document.getElementById('sceneId').value.trim();
       if (!id) { log('Scene ID is required.'); return; }
