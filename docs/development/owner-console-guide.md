@@ -63,6 +63,17 @@ This page is served as static JavaScript and is not a secure production credenti
 - The page calls `window.open` on a successful response; browser popup policy may block it depending on user interaction timing.
 - It does not expose owner credential provisioning/revocation or gateway revocation, even though Cloud has dedicated endpoints.
 
+### 5.1 Important preview prerequisite
+
+Creating a Scene and changing its status to `published` is not sufficient to make it previewable. Cloud's region-presence flow also requires:
+1. at least one immutable Scene Revision (`current_revision >= 1`), created from a valid Scene Pack manifest;
+2. Scene visibility set to `unlisted` or `public` (a `private` Scene is never handed off);
+3. an enabled Gateway-to-Scene binding that matches the incoming region identity.
+
+The current helper does not upload assets or create revisions. Therefore its `simulatePresence()` action can correctly receive a Cloud `404` for a newly created Scene even after the status has been changed to `published`. This is a UI capability gap, not evidence that the presence endpoint or gateway token is broken. Use a Scene whose assets and revision have already been created through the Cloud API or a separate authoring workflow.
+
+The helper creates its binding with `region_name: "Local"` and an empty `region_corner`, then simulates presence with the same region name and a test corner. In Cloud's current matcher, an empty binding field is a wildcard; a populated field must match the request. This local test setup must not be mistaken for a production SL region identity configuration.
+
 ## 6. Extension guidance
 
 Before turning this helper into a production owner application:
