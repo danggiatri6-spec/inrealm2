@@ -257,7 +257,7 @@
     }
     async function setBindingEnabled(enabled) {
       const id = document.getElementById('bindingId').value.trim();
-      if (!/^\\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
+      if (!/^\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
       const r = await apiFetch(base() + '/api/v1/bindings/' + encodeURIComponent(id), {
         method: 'PATCH', headers: headers(),
         body: JSON.stringify({ enabled })
@@ -272,7 +272,7 @@
     }
     async function deleteBinding() {
       const id = document.getElementById('bindingId').value.trim();
-      if (!/^\\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
+      if (!/^\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
       if (!confirm('Delete this region binding? New SL presence handoffs will stop matching it.')) return;
       await apiFetch(base() + '/api/v1/bindings/' + encodeURIComponent(id), {
         method: 'DELETE', headers: headers()
