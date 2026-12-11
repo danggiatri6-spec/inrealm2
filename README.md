@@ -33,9 +33,9 @@ python scripts/seed_demo.py
 
 Open the `preview_url` printed by the seed script in a browser.
 
-- API docs: http://127.0.0.1:8000/docs  
-- Health: http://127.0.0.1:8000/api/health  
-- Owner API key (default): `dev-owner-key-change-me`  
+- API docs: http://127.0.0.1:8000/docs
+- Health: http://127.0.0.1:8000/api/health
+- Owner API key (default): `dev-owner-key-change-me`
   Send as `X-API-Key` or `Authorization: Bearer …`
 
 ## Owner API (summary)
@@ -71,13 +71,12 @@ GET    /preview/{ticket}            # HTML viewer shell
 ## Project layout
 
 ```
-backend/app/          FastAPI app, models, routers
+backend/app/          FastAPI app, models, routers (migration source; Cloud is target)
 web/viewer/           Three.js read-only preview
 packages/scene_pack/  Safe Scene Pack v1 library
 integrations/…/lsl/   Region gateway
-scripts/              run_local.sh, seed_demo.py
-docs/contracts/       Shared implementation contracts
-data/                 SQLite DB + content-addressed blobs (local)
+scripts/              local development scripts
+docs/                 contracts, integration notes and developer guides
 ```
 
 ## Explicit non-goals (unchanged)
@@ -86,6 +85,8 @@ data/                 SQLite DB + content-addressed blobs (local)
 - No SL Viewer modification
 - No SL inventory/asset transfer into InRealm
 
-## Contracts
+## Documentation
 
-See `docs/contracts/shared-data-contract-v1.md` and `docs/contracts/scene-asset-panorama-delivery-v1.md`.
+Start at [docs/README.md](docs/README.md). It links the shared contracts, current Viewer developer guide, deployment notes and SL integration documentation.
+
+See `docs/contracts/shared-data-contract-v1.md` and `docs/contracts/scene-asset-panorama-delivery-v1.md` for shared contracts.
