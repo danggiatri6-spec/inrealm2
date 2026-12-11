@@ -108,7 +108,7 @@ Before turning this helper into a production owner application:
 2. move API access into a small tested client module with a single configured HTTPS origin;
 3. add typed request/response schemas generated or checked against Cloud OpenAPI;
 4. handle non-2xx responses, timeouts, cancellation and retryable errors consistently;
-5. add preview, asset browsing, multi-file upload and richer asset validation workflows without exposing storage internals;
+5. add preview launch, multi-file upload and richer asset validation workflows without exposing storage internals; keep destructive asset retention/deletion out of scope until revision-reference and quota reclamation semantics are designed;
 6. add gateway revoke/rotate and binding inspection/region-identity editing flows;
 7. add accessibility, responsive UI, confirmation for destructive/publication actions and automated browser tests;
 8. document and test CSRF/CORS/authentication decisions before using cookies or credentialed cross-origin requests.
