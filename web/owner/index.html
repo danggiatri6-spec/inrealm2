@@ -29,6 +29,8 @@
     .diff-path { font-family: ui-monospace, monospace; color: #e8eaed; }
     .diff-detail { display: block; color: #9aa3af; font: 12px ui-monospace, monospace; margin-top: 4px; overflow-wrap: anywhere; }
     .diff-empty { color: #9aa3af; font-size: .9rem; }
+    .asset-entry { border-top: 1px solid #243041; padding: 10px 0; overflow-wrap: anywhere; }
+    .asset-meta { color: #9aa3af; font: 12px ui-monospace, monospace; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -87,6 +89,8 @@
     <label>Asset file</label>
     <input id="assetFile" type="file" />
     <button onclick="runAction(uploadAsset, this)">Upload asset</button>
+    <button class="secondary" onclick="runAction(listSceneAssets, this)">Refresh asset inventory</button>
+    <section id="sceneAssetInventory" class="diff-panel" aria-live="polite" hidden></section>
     <details open class="diff-panel" style="margin:12px 0">
       <summary style="cursor:pointer;font-weight:600">Structured Scene Pack editor</summary>
       <p class="muted">Edit common fields below. Use the JSON editor for advanced review; syncing from the form replaces the manifest with the supported v1 fields.</p>
@@ -230,6 +234,57 @@
       });
       log(r.data);
     }
+    function renderSceneAssetInventory(data) {
+      const panel = document.getElementById('sceneAssetInventory');
+      panel.replaceChildren();
+      panel.hidden = false;
+      const summary = document.createElement('p');
+      summary.className = 'diff-summary';
+      summary.textContent = 'Assets: ' + data.total_assets + ' total · ' + data.referenced_assets +
+        ' referenced by immutable revisions · ' + data.unreferenced_assets + ' not yet referenced';
+      panel.appendChild(summary);
+      const note = document.createElement('p');
+      note.className = 'diff-summary';
+      note.textContent = 'This inventory reports database metadata and revision references only; it does not verify object-store availability or digest integrity. No delete action is available.';
+      panel.appendChild(note);
+      if (!Array.isArray(data.assets) || data.assets.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'diff-empty';
+        empty.textContent = 'No uploaded or revision-linked assets for this Scene.';
+        panel.appendChild(empty);
+        return;
+      }
+      for (const asset of data.assets) {
+        const entry = document.createElement('div');
+        entry.className = 'asset-entry';
+        const path = document.createElement('strong');
+        path.textContent = asset.path || '(unknown path)';
+        entry.appendChild(path);
+        const digest = document.createElement('div');
+        digest.className = 'asset-meta';
+        digest.textContent = 'SHA-256: ' + (asset.sha256 || '—');
+        entry.appendChild(digest);
+        const meta = document.createElement('div');
+        meta.className = 'asset-meta';
+        meta.textContent = String(asset.size_bytes ?? '—') + ' bytes · ' +
+          (asset.media_type || 'unknown media type') + ' · ' +
+          (asset.referenced ? 'Referenced by revisions: ' + (asset.referenced_by_revisions || []).join(', ') : 'Not referenced by any revision');
+        entry.appendChild(meta);
+        panel.appendChild(entry);
+      }
+    }
+
+    async function listSceneAssets() {
+      const id = document.getElementById('sceneId').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets', {
+        headers: headers(false)
+      });
+      renderSceneAssetInventory(r.data);
+      log({ asset_inventory_loaded: true, total_assets: r.data.total_assets,
+        referenced_assets: r.data.referenced_assets, unreferenced_assets: r.data.unreferenced_assets });
+    }
+
     async function uploadAsset() {
       const id = document.getElementById('sceneId').value.trim();
       const path = document.getElementById('assetPath').value.trim();
@@ -242,6 +297,7 @@
       });
       const j = r.data;
       log({ status: r.status, result: j });
+      await listSceneAssets();
     }
     function modelField(label, value, placeholder, type = 'text') {
       const wrap = document.createElement('div');
