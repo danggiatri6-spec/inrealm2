@@ -119,3 +119,10 @@ Keep the Owner Console separate from the public visitor Viewer. Owner credential
 ### Read-only object integrity audit
 
 After loading a Scene's asset inventory, set the integrity-audit offset (initially 0) and choose **Audit next 50 referenced blobs**. Cloud reads and hashes the actual stored bytes for up to 50 distinct digests referenced by this Scene's uploads or immutable revisions. The result shows verified, missing, corrupt or unavailable status, plus each digest's paths and referencing revision numbers. The offset advances automatically for the next page. The endpoint is Owner-authenticated, Scene-owner scoped and rate limited. It performs no database or object-store writes and never deletes objects. An unavailable result means the storage provider could not be checked; it is not proof that the object is missing. No repair workflow is exposed yet.
+
+
+### Immutable asset repair
+
+The **Repair one immutable revision asset** panel is a manual, explicit recovery action. Copy the asset path and SHA-256 from an audit/inventory report, select the historical Revision number that references that exact path+digest, and provide the original bytes. Cloud rejects the request unless the authenticated Owner owns the Scene and the tuple exists in that immutable revision. The uploaded file must match both the historical byte size and SHA-256. Cloud writes under the digest lock, reads the object back, then the console reruns the integrity audit and refreshes the inventory.
+
+Repair does not edit or recreate a revision, change Asset/RevisionAsset metadata, or alter quota records. It cannot be used to replace an asset with visually similar or modified content. If the original bytes cannot be reproduced exactly, the object cannot be repaired through this workflow. No delete action is available.
