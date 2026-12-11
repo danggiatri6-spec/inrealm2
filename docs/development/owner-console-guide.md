@@ -16,7 +16,7 @@ The page currently provides a small set of direct Cloud API operations:
 - bind a gateway to the selected Scene, list bindings, enable/disable a selected binding, and delete a selected binding;
 - simulate an SL region-presence request using the gateway token and open the returned preview URL.
 
-It does not provide full Scene editing, asset deletion, batch upload, a structured visual manifest editor, credential provisioning/revocation, gateway rotation, binding region-identity editing, audit history, or production-grade account/session management. Asset upload and manifest editing are available through the sequential multi-file/structured-form/JSON workflows described below.
+It does not provide full Scene editing, asset deletion, credential provisioning/revocation, gateway rotation, binding region-identity editing, audit history, or production-grade account/session management. Asset upload and manifest editing are available through the sequential multi-file/structured-form/JSON workflows described below; the structured form is not a visual 3D editor.
 
 ## 2. Implementation structure
 
@@ -118,7 +118,7 @@ Keep the Owner Console separate from the public visitor Viewer. Owner credential
 
 ### Read-only object integrity audit
 
-After loading a Scene's asset inventory, set the integrity-audit offset (initially 0) and choose **Audit next 50 referenced blobs**. Cloud reads and hashes the actual stored bytes for up to 50 distinct digests referenced by this Scene's uploads or immutable revisions. The result shows verified, missing, corrupt or unavailable status, plus each digest's paths and referencing revision numbers. The offset advances automatically for the next page. The endpoint is Owner-authenticated, Scene-owner scoped and rate limited. It performs no database or object-store writes and never deletes objects. An unavailable result means the storage provider could not be checked; it is not proof that the object is missing. No repair workflow is exposed yet.
+After loading a Scene's asset inventory, set the integrity-audit offset (initially 0) and choose **Audit next 50 referenced blobs**. Cloud reads and hashes the actual stored bytes for up to 50 distinct digests referenced by this Scene's uploads or immutable revisions. The result shows verified, missing, corrupt or unavailable status, plus each digest's paths and referencing revision numbers. The offset advances automatically for the next page. The endpoint is Owner-authenticated, Scene-owner scoped and rate limited. It performs no database or object-store writes and never deletes objects. An unavailable result means the storage provider could not be checked; it is not proof that the object is missing. If an object is missing or corrupt, use the separate immutable asset repair panel below with the exact original bytes.
 
 
 ### Immutable asset repair
