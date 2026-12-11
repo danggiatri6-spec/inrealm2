@@ -122,7 +122,7 @@
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 20000);
       try {
-        const response = await apiFetch(url, { ...options, signal: controller.signal, redirect: 'error' });
+        const response = await fetch(url, { ...options, signal: controller.signal, redirect: 'error' });
         const raw = await response.text();
         let data = null;
         if (raw) {
@@ -141,7 +141,9 @@
       } finally { clearTimeout(timeout); }
     }
     function headers(json = true) {
-      const h = { 'X-API-Key': document.getElementById('key').value };
+      const key = document.getElementById('key').value.trim();
+      if (!key) throw new Error('Owner API key is required.');
+      const h = { 'X-API-Key': key };
       if (json) h['Content-Type'] = 'application/json';
       return h;
     }
@@ -170,7 +172,7 @@
         method: 'POST', headers: headers(),
         body: JSON.stringify({ title: 'Untitled Scene', visibility: document.getElementById('visibility').value })
       });
-      const j = await r.json();
+      const j = r.data;
       if (j.id) document.getElementById('sceneId').value = j.id;
       log(j);
     }
