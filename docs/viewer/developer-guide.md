@@ -63,7 +63,7 @@ The Viewer accepts asset URLs only when they resolve to the configured Cloud ori
 
 The owner API, provisioning API and gateway management API are not called by this public preview page. Their credentials must never be added to this HTML or its JavaScript.
 
-Authoritative backend implementation and tests: [inrealm2-cloud](https://github.com/danggiatri6-spec/inrealm2-cloud). Shared format and compatibility references are in [the shared data contract](../contracts/shared-data-contract-v1.md) and [Scene asset delivery contract](../contracts/scene-asset-panorama-delivery-v1.md). If an older contract example differs from the live route/response, treat the Cloud implementation as current behavior and update the contract through review.
+Authoritative backend implementation and tests: [inrealm2-cloud](https://github.com/danggiatri6-spec/inrealm2-cloud). The human-readable endpoint/authentication contract is [HTTP API Contract v1](https://github.com/danggiatri6-spec/inrealm2-cloud/blob/migration/backend-import/docs/contracts/http-api-v1.md); the generated machine-readable schema is [OpenAPI v1](https://github.com/danggiatri6-spec/inrealm2-cloud/blob/migration/backend-import/docs/contracts/openapi-v1.json) when the artifact is checked in. Shared format and compatibility references are in [the shared data contract](../contracts/shared-data-contract-v1.md) and [Scene asset delivery contract](../contracts/scene-asset-panorama-delivery-v1.md). If an older contract example differs from the live route/response, treat the Cloud implementation as current behavior and update the contract through review.
 
 ## 5. Scene Pack fields currently consumed
 
