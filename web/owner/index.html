@@ -100,6 +100,11 @@
     <button class="secondary" onclick="runAction(loadManifestExample, this)">Reset example manifest</button>
     <button onclick="runAction(createRevision, this)">Create revision</button>
     <button class="secondary" onclick="runAction(listRevisions, this)">List revision history</button>
+    <label>Compare from revision</label>
+    <input id="compareFromRevision" inputmode="numeric" placeholder="Older revision number" />
+    <label>Compare to revision</label>
+    <input id="compareToRevision" inputmode="numeric" placeholder="Newer revision number" />
+    <button class="secondary" onclick="runAction(compareRevisions, this)">Compare revisions</button>
     <label>Historical revision number</label>
     <input id="revisionNumber" inputmode="numeric" placeholder="Revision number" />
     <button class="secondary" onclick="runAction(restoreRevision, this)">Restore selected revision as new revision</button>
@@ -229,6 +234,19 @@
       const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
         headers: headers(false)
       });
+      log(r.data);
+    }
+    async function compareRevisions() {
+      const id = document.getElementById('sceneId').value.trim();
+      const from = document.getElementById('compareFromRevision').value.trim();
+      const to = document.getElementById('compareToRevision').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      if (!/^\\d+$/.test(from) || Number(from) < 1 || !/^\\d+$/.test(to) || Number(to) < 1 || from === to) {
+        throw new Error('Enter two distinct positive revision numbers.');
+      }
+      const url = base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions/' +
+        encodeURIComponent(from) + '/compare/' + encodeURIComponent(to);
+      const r = await apiFetch(url, { headers: headers(false) });
       log(r.data);
     }
     async function restoreRevision() {
