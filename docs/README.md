@@ -8,6 +8,7 @@ This repository currently contains the Scene Pack v1 contract, shared data contr
 |---|---|---|
 | All contributors | [Shared data contract](contracts/shared-data-contract-v1.md) | Product boundary, Scene Pack v1, common data model and compatibility policy |
 | Viewer contributors | [Viewer developer guide](viewer/developer-guide.md) | Current browser Viewer architecture, loading pipeline, security invariants and local checks |
+| Owner UI contributors | [Owner Console guide](development/owner-console-guide.md) | Current local helper UI, API calls, credential handling and limitations |
 | Operators | [Viewer/Cloud deployment](integrations/viewer-cloud-deployment.md) | Separate-origin deployment, CORS and public URL configuration |
 | SL integration | [SL region presence API](integrations/sl-region-presence-api-v1.md) | LSL gateway handoff |
 | API / asset pipeline | [Scene asset delivery contract](contracts/scene-asset-panorama-delivery-v1.md) | Immutable revision and scoped asset delivery expectations |
