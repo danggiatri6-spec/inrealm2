@@ -90,6 +90,10 @@
     <input id="assetFile" type="file" multiple />
     <button onclick="runAction(uploadAsset, this)">Upload selected files</button>
     <button class="secondary" onclick="runAction(listSceneAssets, this)">Refresh asset inventory</button>
+    <label>Integrity audit offset (distinct SHA-256 digests)</label>
+    <input id="assetAuditOffset" type="number" min="0" step="50" value="0" />
+    <button class="secondary" onclick="runAction(auditSceneAssets, this)">Audit next 50 referenced blobs</button>
+    <section id="assetIntegrityAudit" class="diff-panel" aria-live="polite" hidden></section>
     <section id="sceneAssetInventory" class="diff-panel" aria-live="polite" hidden></section>
     <details open class="diff-panel" style="margin:12px 0">
       <summary style="cursor:pointer;font-weight:600">Structured Scene Pack editor</summary>
@@ -245,7 +249,7 @@
       panel.appendChild(summary);
       const note = document.createElement('p');
       note.className = 'diff-summary';
-      note.textContent = 'This inventory reports database metadata and revision references only; it does not verify object-store availability or digest integrity. No delete action is available.';
+      note.textContent = 'This inventory reports database metadata and immutable revision references. Run the bounded integrity audit below to verify actual object bytes and SHA-256. The audit is read-only; no repair or delete action is available.';
       panel.appendChild(note);
       const revision = document.createElement('p');
       revision.className = 'diff-summary';
@@ -311,6 +315,42 @@
       renderSceneAssetInventory(r.data);
       log({ asset_inventory_loaded: true, total_assets: r.data.total_assets,
         referenced_assets: r.data.referenced_assets, unreferenced_assets: r.data.unreferenced_assets });
+    }
+
+
+    async function auditSceneAssets() {
+      const id = document.getElementById('sceneId').value.trim();
+      const offset = Number(document.getElementById('assetAuditOffset').value || 0);
+      if (!id) throw new Error('Scene ID is required.');
+      if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Audit offset must be a non-negative integer.');
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/integrity-audit', {
+        method: 'POST', headers: headers(), body: JSON.stringify({ offset, limit: 50 })
+      });
+      const data = r.data, panel = document.getElementById('assetIntegrityAudit');
+      panel.replaceChildren(); panel.hidden = false;
+      const summary = document.createElement('p'); summary.className = 'diff-summary';
+      summary.textContent = 'Checked ' + data.checked_count + ' of ' + data.total_digests +
+        ' distinct digests · verified ' + data.verified_count + ' · missing ' + data.missing_count +
+        ' · corrupt ' + data.corrupt_count + ' · unavailable ' + data.unavailable_count +
+        ' · read-only: ' + data.read_only + ' · deletion performed: ' + data.deletion_performed;
+      panel.appendChild(summary);
+      for (const asset of data.assets || []) {
+        const line = document.createElement('div'); line.className = 'asset-meta';
+        line.textContent = asset.status.toUpperCase() + ' · ' + asset.sha256 + ' · ' +
+          (asset.size_bytes ?? '—') + ' bytes · paths: ' + asset.paths.join(', ') +
+          ' · revisions: ' + asset.referenced_by_revisions.join(', ');
+        panel.appendChild(line);
+      }
+      document.getElementById('assetAuditOffset').value = String(offset + data.checked_count);
+      if (data.has_more) {
+        const next = document.createElement('p'); next.className = 'diff-summary';
+        next.textContent = 'More digests remain. Run the audit again to check the next page.';
+        panel.appendChild(next);
+      }
+      log({ integrity_audit_complete: true, checked_count: data.checked_count,
+        verified_count: data.verified_count, missing_count: data.missing_count,
+        corrupt_count: data.corrupt_count, unavailable_count: data.unavailable_count,
+        has_more: data.has_more });
     }
 
     async function uploadAsset() {
