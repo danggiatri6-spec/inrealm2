@@ -164,11 +164,11 @@
     }
 
     async function listScenes() {
-      const r = await fetch(base() + '/api/v1/scenes', { headers: headers(false) });
+      const r = await apiFetch(base() + '/api/v1/scenes', { headers: headers(false) });
       log(r.data);
     }
     async function createScene() {
-      const r = await fetch(base() + '/api/v1/scenes', {
+      const r = await apiFetch(base() + '/api/v1/scenes', {
         method: 'POST', headers: headers(),
         body: JSON.stringify({ title: 'Untitled Scene', visibility: document.getElementById('visibility').value })
       });
@@ -178,14 +178,14 @@
     }
     async function setStatus() {
       const id = document.getElementById('sceneId').value;
-      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id), {
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id), {
         method: 'PATCH', headers: headers(),
         body: JSON.stringify({
           status: document.getElementById('status').value,
           visibility: document.getElementById('visibility').value
         })
       });
-      log(await r.json());
+      log(r.data);
     }
     async function uploadAsset() {
       const id = document.getElementById('sceneId').value.trim();
@@ -194,10 +194,10 @@
       if (!id || !path || !file) { log('Scene ID, asset path and file are required.'); return; }
       const form = new FormData();
       form.append('file', file);
-      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' + path.split('/').map(encodeURIComponent).join('/'), {
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' + path.split('/').map(encodeURIComponent).join('/'), {
         method: 'PUT', headers: headers(false), body: form
       });
-      const j = await r.json();
+      const j = r.data;
       log({ status: r.status, result: j });
     }
     async function createRevision() {
@@ -206,10 +206,10 @@
       let manifest;
       try { manifest = JSON.parse(document.getElementById('manifest').value); }
       catch (e) { log('Manifest JSON is invalid: ' + e.message); return; }
-      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
         method: 'POST', headers: headers(), body: JSON.stringify({ manifest })
       });
-      log({ status: r.status, result: await r.json() });
+      log({ status: r.status, result: r.data });
     }
     function loadManifestExample() {
       document.getElementById('manifest').value = JSON.stringify({
@@ -220,17 +220,17 @@
     }
 
     async function createGateway() {
-      const r = await fetch(base() + '/api/v1/gateways', {
+      const r = await apiFetch(base() + '/api/v1/gateways', {
         method: 'POST', headers: headers(),
         body: JSON.stringify({ label: 'from-owner-ui' })
       });
-      const j = await r.json();
+      const j = r.data;
       if (j.id) document.getElementById('gatewayId').value = j.id;
       if (j.token) document.getElementById('gatewayToken').value = j.token;
       log(j);
     }
     async function bindGateway() {
-      const r = await fetch(base() + '/api/v1/bindings', {
+      const r = await apiFetch(base() + '/api/v1/bindings', {
         method: 'POST', headers: headers(),
         body: JSON.stringify({
           gateway_id: document.getElementById('gatewayId').value,
@@ -239,10 +239,10 @@
           enabled: true
         })
       });
-      log(await r.json());
+      log(r.data);
     }
     async function simulatePresence() {
-      const r = await fetch(base() + '/api/v1/sl/region-presence', {
+      const r = await apiFetch(base() + '/api/v1/sl/region-presence', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -255,7 +255,7 @@
           avatar_id: '11111111-1111-1111-1111-111111111111'
         })
       });
-      const j = await r.json();
+      const j = r.data;
       log(j);
       if (j.url) window.open(j.url, '_blank');
     }
