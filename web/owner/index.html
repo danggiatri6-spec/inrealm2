@@ -321,6 +321,15 @@
         log('Scene ID, asset directory and at least one file are required.');
         return;
       }
+      if (files.length > 100) {
+        log('Select no more than 100 files per upload batch.');
+        return;
+      }
+      const names = files.map(file => file.name);
+      if (new Set(names).size !== names.length) {
+        log('Selected files contain duplicate names. Upload them in separate batches or rename them to avoid path overwrites.');
+        return;
+      }
       const results = [];
       for (const file of files) {
         const path = prefix + '/' + file.name;
