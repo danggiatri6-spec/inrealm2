@@ -235,7 +235,7 @@
       const id = document.getElementById('sceneId').value.trim();
       const number = document.getElementById('revisionNumber').value.trim();
       if (!id) throw new Error('Scene ID is required.');
-      if (!/^\\d+$/.test(number) || Number(number) < 1) throw new Error('A positive revision number is required.');
+      if (!/^\d+$/.test(number) || Number(number) < 1) throw new Error('A positive revision number is required.');
       if (!confirm('Restore revision ' + number + '? Cloud will create a new revision and preserve all existing history.')) return;
       const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions/' + encodeURIComponent(number) + '/restore', {
         method: 'POST', headers: headers()
