@@ -30,9 +30,9 @@
     <label>API base</label>
     <input id="base" value="http://127.0.0.1:8000" />
     <label>Owner API key</label>
-    <input id="key" value="dev-owner-key-change-me" />
-    <button onclick="listScenes()">List scenes</button>
-    <button class="secondary" onclick="createScene()">Create scene</button>
+    <input id="key" type="password" autocomplete="off" placeholder="Paste owner API key" />
+    <button onclick="runAction(listScenes, this)">List scenes</button>
+    <button class="secondary" onclick="runAction(createScene, this)">Create scene</button>
   </div>
 
   <div class="card">
@@ -57,9 +57,9 @@
         </select>
       </div>
     </div>
-    <button onclick="setStatus()">Update status</button>
-    <button class="secondary" onclick="createGateway()">Create gateway</button>
-    <button class="secondary" onclick="bindGateway()">Bind gateway → scene</button>
+    <button onclick="runAction(setStatus, this)">Update status</button>
+    <button class="secondary" onclick="runAction(createGateway, this)">Create gateway</button>
+    <button class="secondary" onclick="runAction(bindGateway, this)">Bind gateway → scene</button>
   </div>
 
   <div class="card">
@@ -69,7 +69,7 @@
     <input id="assetPath" value="assets/environment/ocean.jpg" />
     <label>Asset file</label>
     <input id="assetFile" type="file" />
-    <button onclick="uploadAsset()">Upload asset</button>
+    <button onclick="runAction(uploadAsset, this)">Upload asset</button>
     <label>Scene Pack v1 manifest JSON</label>
     <textarea id="manifest" rows="18" style="font-family:ui-monospace,monospace">{
   "format": "inrealm-scene-pack",
@@ -89,8 +89,8 @@
     "models": []
   }
 }</textarea>
-    <button class="secondary" onclick="loadManifestExample()">Reset example manifest</button>
-    <button onclick="createRevision()">Create revision</button>
+    <button class="secondary" onclick="runAction(loadManifestExample, this)">Reset example manifest</button>
+    <button onclick="runAction(createRevision, this)">Create revision</button>
     <p class="muted">After upload, the file path must be referenced by the manifest. Revision creation validates the manifest and all referenced assets; publishing is a separate status change.</p>
   </div>
 
@@ -99,7 +99,7 @@
     <input id="gatewayId" />
     <label>Gateway token (from create response)</label>
     <input id="gatewayToken" />
-    <button onclick="simulatePresence()">Simulate SL presence</button>
+    <button onclick="runAction(simulatePresence, this)">Simulate SL presence</button>
   </div>
 
   <pre id="out">Ready.</pre>
@@ -107,6 +107,39 @@
   <script>
     const out = document.getElementById('out');
     function log(x) { out.textContent = typeof x === 'string' ? x : JSON.stringify(x, null, 2); }
+
+    async function runAction(action, button) {
+      if (button?.disabled) return;
+      if (button) { button.disabled = true; button.dataset.originalText = button.textContent; button.textContent = 'Working…'; }
+      try { await action(); }
+      catch (error) { log({ error: error.message || String(error) }); }
+      finally {
+        if (button) { button.disabled = false; button.textContent = button.dataset.originalText || button.textContent; }
+      }
+    }
+
+    async function apiFetch(url, options = {}) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      try {
+        const response = await apiFetch(url, { ...options, signal: controller.signal, redirect: 'error' });
+        const raw = await response.text();
+        let data = null;
+        if (raw) {
+          try { data = JSON.parse(raw); }
+          catch (_) { data = { detail: raw.slice(0, 2000) }; }
+        }
+        if (!response.ok) {
+          const detail = data && (data.detail || data.message || data.error);
+          throw new Error('Cloud API ' + response.status + ': ' + (typeof detail === 'string' ? detail : JSON.stringify(detail || data)));
+        }
+        return { status: response.status, data };
+      } catch (error) {
+        if (error.name === 'AbortError') throw new Error('Cloud API request timed out after 20 seconds.');
+        if (error.name === 'TypeError') throw new Error('Network/CORS request failed. Check the Cloud origin, TLS and CORS configuration.');
+        throw error;
+      } finally { clearTimeout(timeout); }
+    }
     function headers(json = true) {
       const h = { 'X-API-Key': document.getElementById('key').value };
       if (json) h['Content-Type'] = 'application/json';
@@ -130,7 +163,7 @@
 
     async function listScenes() {
       const r = await fetch(base() + '/api/v1/scenes', { headers: headers(false) });
-      log(await r.json());
+      log(r.data);
     }
     async function createScene() {
       const r = await fetch(base() + '/api/v1/scenes', {
@@ -160,7 +193,7 @@
       const form = new FormData();
       form.append('file', file);
       const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' + path.split('/').map(encodeURIComponent).join('/'), {
-        method: 'PUT', headers: { 'X-API-Key': document.getElementById('key').value }, body: form
+        method: 'PUT', headers: headers(false), body: form
       });
       const j = await r.json();
       log({ status: r.status, result: j });
@@ -211,7 +244,7 @@
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-InRealm-Gateway': document.getElementById('gatewayToken').value
+          'X-InRealm-Gateway': document.getElementById('gatewayToken').value.trim()
         },
         body: JSON.stringify({
           region_name: 'Local',
