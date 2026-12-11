@@ -99,6 +99,10 @@
 }</textarea>
     <button class="secondary" onclick="runAction(loadManifestExample, this)">Reset example manifest</button>
     <button onclick="runAction(createRevision, this)">Create revision</button>
+    <button class="secondary" onclick="runAction(listRevisions, this)">List revision history</button>
+    <label>Historical revision number</label>
+    <input id="revisionNumber" inputmode="numeric" placeholder="Revision number" />
+    <button class="secondary" onclick="runAction(restoreRevision, this)">Restore selected revision as new revision</button>
     <p class="muted">After upload, the file path must be referenced by the manifest. Revision creation validates the manifest and all referenced assets; publishing is a separate status change.</p>
   </div>
 
@@ -218,6 +222,25 @@
         method: 'POST', headers: headers(), body: JSON.stringify({ manifest })
       });
       log({ status: r.status, result: r.data });
+    }
+    async function listRevisions() {
+      const id = document.getElementById('sceneId').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
+        headers: headers(false)
+      });
+      log(r.data);
+    }
+    async function restoreRevision() {
+      const id = document.getElementById('sceneId').value.trim();
+      const number = document.getElementById('revisionNumber').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      if (!/^\\d+$/.test(number) || Number(number) < 1) throw new Error('A positive revision number is required.');
+      if (!confirm('Restore revision ' + number + '? Cloud will create a new revision and preserve all existing history.')) return;
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions/' + encodeURIComponent(number) + '/restore', {
+        method: 'POST', headers: headers()
+      });
+      log(r.data);
     }
     function loadManifestExample() {
       document.getElementById('manifest').value = JSON.stringify({
