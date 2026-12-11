@@ -8,7 +8,7 @@ The page currently provides a small set of direct Cloud API operations:
 - configure a Cloud API base URL and enter an owner API key;
 - list Scenes and create a draft Scene with selectable `private`, `unlisted` or `public` visibility;
 - set a Scene's `draft` or `published` status and `private`, `unlisted` or `public` visibility;
-- upload a Scene asset to an explicit manifest path;
+- upload a Scene asset to an explicit manifest path and inspect a read-only per-Scene asset inventory with exact immutable revision references;
 - author/edit a Scene Pack v1 manifest using structured Scene metadata, equirectangular environment fields and repeatable static GLTF/GLB model rows, with a JSON advanced editor, then create an immutable Scene Revision;
 - list immutable revision history, compare two revisions (manifest JSON Pointer paths and asset digests), and restore a selected historical revision by creating a new revision (history is never rewritten);
 - create a gateway and display its one-time token;
@@ -16,7 +16,7 @@ The page currently provides a small set of direct Cloud API operations:
 - bind a gateway to the selected Scene, list bindings, enable/disable a selected binding, and delete a selected binding;
 - simulate an SL region-presence request using the gateway token and open the returned preview URL.
 
-It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, credential provisioning/revocation, gateway rotation, binding region-identity editing, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
+It does not provide full Scene editing, asset deletion, batch upload, a structured visual manifest editor, credential provisioning/revocation, gateway rotation, binding region-identity editing, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
 
 ## 2. Implementation structure
 
@@ -46,6 +46,7 @@ There is no frontend framework, package manager, bundler, router, shared API cli
 | List Scenes | `GET /api/v1/scenes` | `X-API-Key` |
 | Create Scene | `POST /api/v1/scenes` | `X-API-Key` |
 | Update status/visibility | `PATCH /api/v1/scenes/{id}` | `X-API-Key` |
+| List Scene asset inventory | `GET /api/v1/scenes/{id}/assets` | `X-API-Key` |
 | Upload asset | `PUT /api/v1/scenes/{id}/assets/{path}` (multipart form field `file`) | `X-API-Key` |
 | Create revision | `POST /api/v1/scenes/{id}/revisions` with `{manifest}` | `X-API-Key` |
 | List revision history | `GET /api/v1/scenes/{id}/revisions` | `X-API-Key` |
@@ -94,7 +95,7 @@ Creating a Scene and changing its status to `published` is not sufficient to mak
 2. Scene visibility set to `unlisted` or `public` (a `private` Scene is never handed off);
 3. an enabled Gateway-to-Scene binding that matches the incoming region identity.
 
-The helper now supports one-file-at-a-time asset upload, structured Scene Pack v1 editing for Scene metadata/environment/static models, a JSON advanced editor, and revision creation. The structured form validates common client-side constraints (including path prefixes/extensions, numeric vector lengths and unique model IDs), but Cloud remains authoritative and validates the complete manifest and uploaded bytes. This is still a minimal authoring path, not a full visual or 3D editor: users must choose each local file, type the exact asset path, keep manifest paths synchronized, and inspect Cloud validation errors. It does not yet provide asset browsing/deletion, multi-file batch upload, model transform gizmos, live 3D editing, or preview launch from the current Scene revision. Revision comparison is available as a read-only structured diff.
+The helper now supports one-file-at-a-time asset upload, structured Scene Pack v1 editing for Scene metadata/environment/static models, a JSON advanced editor, and revision creation. The structured form validates common client-side constraints (including path prefixes/extensions, numeric vector lengths and unique model IDs), but Cloud remains authoritative and validates the complete manifest and uploaded bytes. This is still a minimal authoring path, not a full visual or 3D editor: users must choose each local file, type the exact asset path, keep manifest paths synchronized, and inspect Cloud validation errors. It provides a read-only asset inventory with revision references, but not asset deletion or multi-file batch upload, model transform gizmos, live 3D editing, or preview launch from the current Scene revision. Revision comparison is available as a read-only structured diff.
 
 The default manifest references `assets/environment/ocean.jpg`; upload an actual 2:1 equirectangular image to that exact path before creating the revision, or edit both the manifest path and upload path consistently. A manifest may also reference self-contained GLB/glTF model assets under `assets/models/`. Revision creation validates the manifest and confirms every referenced asset exists; GLB/glTF model bytes are additionally validated at publish time. Publishing remains a separate status operation, and preview still requires `unlisted` or `public` visibility plus an enabled matching binding.
 
