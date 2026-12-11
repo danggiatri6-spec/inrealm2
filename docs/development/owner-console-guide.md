@@ -8,6 +8,8 @@ The page currently provides a small set of direct Cloud API operations:
 - configure a Cloud API base URL and enter an owner API key;
 - list Scenes and create a private draft Scene;
 - set a Scene's `draft` or `published` status;
+- upload a Scene asset to an explicit manifest path;
+- author/edit a Scene Pack v1 manifest in JSON and create an immutable Scene Revision;
 - create a gateway and display its one-time token;
 - bind a gateway to the selected Scene;
 - simulate an SL region-presence request using the gateway token and open the returned preview URL.
@@ -20,10 +22,12 @@ The page is a single HTML document with inline CSS and JavaScript:
 - `#base`: API origin input; trailing slash is removed before requests.
 - `#key`: owner API key input.
 - `#sceneId`, `#status`: Scene selection and publication state.
+- `#assetPath`, `#assetFile`: target path and local file for one asset upload.
+- `#manifest`: editable Scene Pack v1 JSON submitted to the revision endpoint.
 - `#gatewayId`, `#gatewayToken`: gateway identity and one-time token returned by creation.
 - `#out`: JSON/text result display.
 - `headers()`: constructs `X-API-Key` and optional JSON content type.
-- `listScenes()`, `createScene()`, `setStatus()`, `createGateway()`, `bindGateway()`, `simulatePresence()`: direct fetch wrappers around the Cloud API.
+- `listScenes()`, `createScene()`, `setStatus()`, `uploadAsset()`, `createRevision()`, `createGateway()`, `bindGateway()`, `simulatePresence()`: direct fetch wrappers around the Cloud API.
 
 There is no frontend framework, package manager, bundler, router, shared API client, persistent browser storage, or automated UI test harness in this page today.
 
@@ -34,6 +38,8 @@ There is no frontend framework, package manager, bundler, router, shared API cli
 | List Scenes | `GET /api/v1/scenes` | `X-API-Key` |
 | Create Scene | `POST /api/v1/scenes` | `X-API-Key` |
 | Update status | `PATCH /api/v1/scenes/{id}` | `X-API-Key` |
+| Upload asset | `PUT /api/v1/scenes/{id}/assets/{path}` (multipart form field `file`) | `X-API-Key` |
+| Create revision | `POST /api/v1/scenes/{id}/revisions` with `{manifest}` | `X-API-Key` |
 | Create gateway | `POST /api/v1/gateways` | `X-API-Key` |
 | Bind gateway | `POST /api/v1/bindings` | `X-API-Key` |
 | Simulate presence | `POST /api/v1/sl/region-presence` | `X-InRealm-Gateway` |
@@ -70,7 +76,9 @@ Creating a Scene and changing its status to `published` is not sufficient to mak
 2. Scene visibility set to `unlisted` or `public` (a `private` Scene is never handed off);
 3. an enabled Gateway-to-Scene binding that matches the incoming region identity.
 
-The current helper does not upload assets or create revisions. Therefore its `simulatePresence()` action can correctly receive a Cloud `404` for a newly created Scene even after the status has been changed to `published`. This is a UI capability gap, not evidence that the presence endpoint or gateway token is broken. Use a Scene whose assets and revision have already been created through the Cloud API or a separate authoring workflow.
+The helper now supports one-file-at-a-time asset upload and direct Scene Pack v1 manifest editing/revision creation. It is a minimal authoring path, not a full visual editor: users must choose the local file, type the exact asset path, keep the manifest paths synchronized, and inspect Cloud validation errors. It does not yet provide asset browsing/deletion, multi-file batch upload, manifest form controls, revision history/diff, or preview launch from the current Scene revision.
+
+The default manifest references `assets/environment/ocean.jpg`; upload an actual 2:1 equirectangular image to that exact path before creating the revision, or edit both the manifest path and upload path consistently. A manifest may also reference self-contained GLB/glTF model assets under `assets/models/`. Revision creation validates the manifest and confirms every referenced asset exists; GLB/glTF model bytes are additionally validated at publish time. Publishing remains a separate status operation, and preview still requires `unlisted` or `public` visibility plus an enabled matching binding.
 
 The helper creates its binding with `region_name: "Local"` and an empty `region_corner`, then simulates presence with the same region name and a test corner. In Cloud's current matcher, an empty binding field is a wildcard; a populated field must match the request. This local test setup must not be mistaken for a production SL region identity configuration.
 
