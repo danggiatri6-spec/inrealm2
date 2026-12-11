@@ -7,7 +7,7 @@ Status: documents the current local helper page in `web/owner/index.html`. It is
 The page currently provides a small set of direct Cloud API operations:
 - configure a Cloud API base URL and enter an owner API key;
 - list Scenes and create a private draft Scene;
-- set a Scene's `draft` or `published` status;
+- set a Scene's `draft` or `published` status and `private`, `unlisted` or `public` visibility;
 - upload a Scene asset to an explicit manifest path;
 - author/edit a Scene Pack v1 manifest in JSON and create an immutable Scene Revision;
 - create a gateway and display its one-time token;
@@ -21,7 +21,7 @@ It does not provide full Scene editing, asset upload, manifest authoring, revisi
 The page is a single HTML document with inline CSS and JavaScript:
 - `#base`: API origin input; trailing slash is removed before requests.
 - `#key`: owner API key input.
-- `#sceneId`, `#status`: Scene selection and publication state.
+- `#sceneId`, `#status`, `#visibility`: Scene selection, publication state and visitor visibility.
 - `#assetPath`, `#assetFile`: target path and local file for one asset upload.
 - `#manifest`: editable Scene Pack v1 JSON submitted to the revision endpoint.
 - `#gatewayId`, `#gatewayToken`: gateway identity and one-time token returned by creation.
@@ -37,7 +37,7 @@ There is no frontend framework, package manager, bundler, router, shared API cli
 |---|---|---|
 | List Scenes | `GET /api/v1/scenes` | `X-API-Key` |
 | Create Scene | `POST /api/v1/scenes` | `X-API-Key` |
-| Update status | `PATCH /api/v1/scenes/{id}` | `X-API-Key` |
+| Update status/visibility | `PATCH /api/v1/scenes/{id}` | `X-API-Key` |
 | Upload asset | `PUT /api/v1/scenes/{id}/assets/{path}` (multipart form field `file`) | `X-API-Key` |
 | Create revision | `POST /api/v1/scenes/{id}/revisions` with `{manifest}` | `X-API-Key` |
 | Create gateway | `POST /api/v1/gateways` | `X-API-Key` |
