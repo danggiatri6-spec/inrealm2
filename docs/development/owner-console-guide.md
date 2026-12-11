@@ -20,12 +20,14 @@ It does not provide full Scene editing, asset browsing/deletion, batch upload, a
 
 The page is a single HTML document with inline CSS and JavaScript:
 - `#base`: API origin input; requests accept HTTPS origins only, except HTTP loopback (`localhost`, `127.0.0.1`, `[::1]`) for local development. Credentials, paths, query strings and fragments are rejected before any request is sent.
-- `#key`: owner API key input.
+- `#key`: masked owner API key input; blank by default and required before owner API calls.
 - `#sceneId`, `#status`, `#visibility`: Scene selection, publication state and visitor visibility.
 - `#assetPath`, `#assetFile`: target path and local file for one asset upload.
 - `#manifest`: editable Scene Pack v1 JSON submitted to the revision endpoint.
 - `#gatewayId`, `#gatewayToken`: gateway identity and one-time token returned by creation.
 - `#out`: JSON/text result display.
+- `runAction()`: disables the initiating button during the operation and displays caught errors.
+- `apiFetch()`: centralizes response parsing, non-2xx errors, redirect rejection and a 20-second timeout.
 - `headers()`: constructs `X-API-Key` and optional JSON content type.
 - `listScenes()`, `createScene()`, `setStatus()`, `uploadAsset()`, `createRevision()`, `createGateway()`, `bindGateway()`, `simulatePresence()`: direct fetch wrappers around the Cloud API.
 
@@ -60,9 +62,9 @@ This page is served as static JavaScript and is not a secure production credenti
 
 ## 5. Current limitations and known behavior
 
-- The default API base and owner key are local-development defaults, not production configuration.
+- The default API base is a local-development URL. No default Owner API key is prefilled; operators must paste a key for each page session.
 - The page validates the API base format and protocol before attaching the owner key, but this is only a client-side guardrail: operators must still enter a trusted Cloud origin, and Cloud must continue enforcing authentication, authorization, CORS and TLS.
-- The page has no consistent error envelope handling, loading state, timeout, retry policy, or disabled-button state.
+- The page now has a shared request/error path, 20-second timeout, redirect rejection and per-button busy state. It still has no retry policy, request cancellation UI, or end-to-end browser coverage.
 - Some actions assume JSON responses; network errors and non-JSON failures are not presented consistently.
 - The page does not validate Scene ownership or gateway/Scene association locally; Cloud must enforce both.
 - The simulated presence payload uses fixed local test values. It is not an identity assertion for a real SL resident.
