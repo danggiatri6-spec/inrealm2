@@ -19,7 +19,7 @@ It does not provide full Scene editing, asset upload, manifest authoring, revisi
 ## 2. Implementation structure
 
 The page is a single HTML document with inline CSS and JavaScript:
-- `#base`: API origin input; trailing slash is removed before requests.
+- `#base`: API origin input; requests accept HTTPS origins only, except HTTP loopback (`localhost`, `127.0.0.1`, `[::1]`) for local development. Credentials, paths, query strings and fragments are rejected before any request is sent.
 - `#key`: owner API key input.
 - `#sceneId`, `#status`, `#visibility`: Scene selection, publication state and visitor visibility.
 - `#assetPath`, `#assetFile`: target path and local file for one asset upload.
@@ -61,7 +61,7 @@ This page is served as static JavaScript and is not a secure production credenti
 ## 5. Current limitations and known behavior
 
 - The default API base and owner key are local-development defaults, not production configuration.
-- The page does not validate that the entered API base is a trusted HTTPS origin.
+- The page validates the API base format and protocol before attaching the owner key, but this is only a client-side guardrail: operators must still enter a trusted Cloud origin, and Cloud must continue enforcing authentication, authorization, CORS and TLS.
 - The page has no consistent error envelope handling, loading state, timeout, retry policy, or disabled-button state.
 - Some actions assume JSON responses; network errors and non-JSON failures are not presented consistently.
 - The page does not validate Scene ownership or gateway/Scene association locally; Cloud must enforce both.
