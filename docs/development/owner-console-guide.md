@@ -9,7 +9,7 @@ The page currently provides a small set of direct Cloud API operations:
 - list Scenes and create a draft Scene with selectable `private`, `unlisted` or `public` visibility;
 - set a Scene's `draft` or `published` status and `private`, `unlisted` or `public` visibility;
 - upload a Scene asset to an explicit manifest path;
-- author/edit a Scene Pack v1 manifest in JSON and create an immutable Scene Revision;
+- author/edit a Scene Pack v1 manifest using structured Scene metadata, equirectangular environment fields and repeatable static GLTF/GLB model rows, with a JSON advanced editor, then create an immutable Scene Revision;
 - list immutable revision history, compare two revisions (manifest JSON Pointer paths and asset digests), and restore a selected historical revision by creating a new revision (history is never rewritten);
 - create a gateway and display its one-time token;
 - list gateways and revoke the selected gateway;
@@ -25,7 +25,8 @@ The page is a single HTML document with inline CSS and JavaScript:
 - `#key`: masked owner API key input; blank by default and required before owner API calls.
 - `#sceneId`, `#status`, `#visibility`: Scene selection, publication state and visitor visibility.
 - `#assetPath`, `#assetFile`: target path and local file for one asset upload.
-- `#manifest`: editable Scene Pack v1 JSON submitted to the revision endpoint;
+- `#manifest`: editable Scene Pack v1 JSON submitted to the revision endpoint; the structured editor can apply its supported fields to this JSON or load supported JSON fields back into the form;
+- `#formSceneTitle`, `#formSceneDescription`, `#formEnvironmentImage`, `#formEnvironmentRotation`, `#formEnvironmentExposure`, `#formModels`: structured Scene Pack v1 fields and repeatable model rows;
 - `#revisionNumber`: historical revision number to restore as a new revision;
 - `#compareFromRevision`, `#compareToRevision`: two distinct revision numbers for a read-only comparison.
 - `#revisionCompareOutput`: safely rendered comparison summary, with separate Manifest-path, added-asset, removed-asset and changed-asset sections.
@@ -93,7 +94,7 @@ Creating a Scene and changing its status to `published` is not sufficient to mak
 2. Scene visibility set to `unlisted` or `public` (a `private` Scene is never handed off);
 3. an enabled Gateway-to-Scene binding that matches the incoming region identity.
 
-The helper now supports one-file-at-a-time asset upload and direct Scene Pack v1 manifest editing/revision creation. It is a minimal authoring path, not a full visual editor: users must choose the local file, type the exact asset path, keep the manifest paths synchronized, and inspect Cloud validation errors. It does not yet provide asset browsing/deletion, multi-file batch upload, structured manifest form controls, or preview launch from the current Scene revision. Revision comparison is available as a read-only structured diff.
+The helper now supports one-file-at-a-time asset upload, structured Scene Pack v1 editing for Scene metadata/environment/static models, a JSON advanced editor, and revision creation. The structured form validates common client-side constraints (including path prefixes/extensions, numeric vector lengths and unique model IDs), but Cloud remains authoritative and validates the complete manifest and uploaded bytes. This is still a minimal authoring path, not a full visual or 3D editor: users must choose each local file, type the exact asset path, keep manifest paths synchronized, and inspect Cloud validation errors. It does not yet provide asset browsing/deletion, multi-file batch upload, model transform gizmos, live 3D editing, or preview launch from the current Scene revision. Revision comparison is available as a read-only structured diff.
 
 The default manifest references `assets/environment/ocean.jpg`; upload an actual 2:1 equirectangular image to that exact path before creating the revision, or edit both the manifest path and upload path consistently. A manifest may also reference self-contained GLB/glTF model assets under `assets/models/`. Revision creation validates the manifest and confirms every referenced asset exists; GLB/glTF model bytes are additionally validated at publish time. Publishing remains a separate status operation, and preview still requires `unlisted` or `public` visibility plus an enabled matching binding.
 
@@ -106,7 +107,7 @@ Before turning this helper into a production owner application:
 2. move API access into a small tested client module with a single configured HTTPS origin;
 3. add typed request/response schemas generated or checked against Cloud OpenAPI;
 4. handle non-2xx responses, timeouts, cancellation and retryable errors consistently;
-5. extend the current revision diff with richer navigation, and add preview, asset browsing/upload and validation workflows without exposing storage internals;
+5. add preview, asset browsing, multi-file upload and richer asset validation workflows without exposing storage internals;
 6. add gateway revoke/rotate and binding inspection/region-identity editing flows;
 7. add accessibility, responsive UI, confirmation for destructive/publication actions and automated browser tests;
 8. document and test CSRF/CORS/authentication decisions before using cookies or credentialed cross-origin requests.
