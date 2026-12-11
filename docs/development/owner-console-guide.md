@@ -6,7 +6,7 @@ Status: documents the current local helper page in `web/owner/index.html`. It is
 
 The page currently provides a small set of direct Cloud API operations:
 - configure a Cloud API base URL and enter an owner API key;
-- list Scenes and create a private draft Scene;
+- list Scenes and create a draft Scene with selectable `private`, `unlisted` or `public` visibility;
 - set a Scene's `draft` or `published` status and `private`, `unlisted` or `public` visibility;
 - upload a Scene asset to an explicit manifest path;
 - author/edit a Scene Pack v1 manifest in JSON and create an immutable Scene Revision;
@@ -14,7 +14,7 @@ The page currently provides a small set of direct Cloud API operations:
 - bind a gateway to the selected Scene;
 - simulate an SL region-presence request using the gateway token and open the returned preview URL.
 
-It does not provide full Scene editing, asset upload, manifest authoring, revision history, credential provisioning/revocation, gateway rotation, binding management, audit history, or production-grade account/session management.
+It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, revision history/diff, credential provisioning/revocation, gateway rotation, binding management, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
 
 ## 2. Implementation structure
 
