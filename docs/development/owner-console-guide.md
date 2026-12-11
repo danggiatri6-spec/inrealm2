@@ -16,7 +16,7 @@ The page currently provides a small set of direct Cloud API operations:
 - bind a gateway to the selected Scene, list bindings, enable/disable a selected binding, and delete a selected binding;
 - simulate an SL region-presence request using the gateway token and open the returned preview URL.
 
-It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, revision history/diff, credential provisioning/revocation, gateway rotation, binding region-identity editing, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
+It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, credential provisioning/revocation, gateway rotation, binding region-identity editing, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
 
 ## 2. Implementation structure
 
@@ -28,6 +28,7 @@ The page is a single HTML document with inline CSS and JavaScript:
 - `#manifest`: editable Scene Pack v1 JSON submitted to the revision endpoint;
 - `#revisionNumber`: historical revision number to restore as a new revision;
 - `#compareFromRevision`, `#compareToRevision`: two distinct revision numbers for a read-only comparison.
+- `#revisionCompareOutput`: safely rendered comparison summary, with separate Manifest-path, added-asset, removed-asset and changed-asset sections.
 - `#gatewayId`, `#gatewayToken`: gateway identity and one-time token returned by creation.
 - `#out`: JSON/text result display.
 - `runAction()`: disables the initiating button during the operation and displays caught errors.
@@ -81,7 +82,7 @@ This page is served as static JavaScript and is not a secure production credenti
 - The page does not validate Scene ownership or gateway/Scene association locally; Cloud must enforce both.
 - The simulated presence payload uses fixed local test values. It is not an identity assertion for a real SL resident.
 - The page calls `window.open` on a successful response; browser popup policy may block it depending on user interaction timing.
-- Revision comparison is read-only: it reports changed manifest JSON Pointer paths and added/removed/changed asset digests; arrays are treated as a changed containing path rather than semantically reordered.
+- Revision comparison is read-only: the UI renders changed Manifest JSON Pointer paths and added/removed/changed asset entries in separate sections, including before/after SHA-256 values for changed assets. Values from Cloud are inserted as text nodes, not interpreted as HTML. Arrays are treated as a changed containing path rather than semantically reordered.
 - Revision restore is not an in-place rollback: Cloud creates a new immutable revision using the historical revision's exact asset-digest snapshot. Restore fails if a historical asset is missing or invalid. The UI requires an explicit confirmation.
 - It does not expose owner credential provisioning/revocation, binding region-identity editing, or gateway rotation. Binding enable/disable/delete and Gateway revocation are available from the helper.
 
@@ -92,7 +93,7 @@ Creating a Scene and changing its status to `published` is not sufficient to mak
 2. Scene visibility set to `unlisted` or `public` (a `private` Scene is never handed off);
 3. an enabled Gateway-to-Scene binding that matches the incoming region identity.
 
-The helper now supports one-file-at-a-time asset upload and direct Scene Pack v1 manifest editing/revision creation. It is a minimal authoring path, not a full visual editor: users must choose the local file, type the exact asset path, keep the manifest paths synchronized, and inspect Cloud validation errors. It does not yet provide asset browsing/deletion, multi-file batch upload, manifest form controls, revision diff, or preview launch from the current Scene revision.
+The helper now supports one-file-at-a-time asset upload and direct Scene Pack v1 manifest editing/revision creation. It is a minimal authoring path, not a full visual editor: users must choose the local file, type the exact asset path, keep the manifest paths synchronized, and inspect Cloud validation errors. It does not yet provide asset browsing/deletion, multi-file batch upload, structured manifest form controls, or preview launch from the current Scene revision. Revision comparison is available as a read-only structured diff.
 
 The default manifest references `assets/environment/ocean.jpg`; upload an actual 2:1 equirectangular image to that exact path before creating the revision, or edit both the manifest path and upload path consistently. A manifest may also reference self-contained GLB/glTF model assets under `assets/models/`. Revision creation validates the manifest and confirms every referenced asset exists; GLB/glTF model bytes are additionally validated at publish time. Publishing remains a separate status operation, and preview still requires `unlisted` or `public` visibility plus an enabled matching binding.
 
@@ -105,7 +106,7 @@ Before turning this helper into a production owner application:
 2. move API access into a small tested client module with a single configured HTTPS origin;
 3. add typed request/response schemas generated or checked against Cloud OpenAPI;
 4. handle non-2xx responses, timeouts, cancellation and retryable errors consistently;
-5. add revision diff/preview, asset upload and validation workflows without exposing storage internals;
+5. extend the current revision diff with richer navigation, and add preview, asset browsing/upload and validation workflows without exposing storage internals;
 6. add gateway revoke/rotate and binding inspection/region-identity editing flows;
 7. add accessibility, responsive UI, confirmation for destructive/publication actions and automated browser tests;
 8. document and test CSRF/CORS/authentication decisions before using cookies or credentialed cross-origin requests.
