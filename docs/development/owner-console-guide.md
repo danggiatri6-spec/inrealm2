@@ -26,7 +26,8 @@ The page is a single HTML document with inline CSS and JavaScript:
 - `#sceneId`, `#status`, `#visibility`: Scene selection, publication state and visitor visibility.
 - `#assetPath`, `#assetFile`: target path and local file for one asset upload.
 - `#manifest`: editable Scene Pack v1 JSON submitted to the revision endpoint;
-- `#revisionNumber`: historical revision number to restore as a new revision;\n- `#compareFromRevision`, `#compareToRevision`: two distinct revision numbers for a read-only comparison.
+- `#revisionNumber`: historical revision number to restore as a new revision;
+- `#compareFromRevision`, `#compareToRevision`: two distinct revision numbers for a read-only comparison.
 - `#gatewayId`, `#gatewayToken`: gateway identity and one-time token returned by creation.
 - `#out`: JSON/text result display.
 - `runAction()`: disables the initiating button during the operation and displays caught errors.
@@ -45,7 +46,8 @@ There is no frontend framework, package manager, bundler, router, shared API cli
 | Update status/visibility | `PATCH /api/v1/scenes/{id}` | `X-API-Key` |
 | Upload asset | `PUT /api/v1/scenes/{id}/assets/{path}` (multipart form field `file`) | `X-API-Key` |
 | Create revision | `POST /api/v1/scenes/{id}/revisions` with `{manifest}` | `X-API-Key` |
-| List revision history | `GET /api/v1/scenes/{id}/revisions` | `X-API-Key` |\n| Compare revisions | `GET /api/v1/scenes/{id}/revisions/{from}/compare/{to}` | `X-API-Key` |
+| List revision history | `GET /api/v1/scenes/{id}/revisions` | `X-API-Key` |
+| Compare revisions | `GET /api/v1/scenes/{id}/revisions/{from}/compare/{to}` | `X-API-Key` |
 | Restore historical revision | `POST /api/v1/scenes/{id}/revisions/{number}/restore` | `X-API-Key` |
 | Create gateway | `POST /api/v1/gateways` | `X-API-Key` |
 | List gateways | `GET /api/v1/gateways` | `X-API-Key` |
@@ -79,7 +81,8 @@ This page is served as static JavaScript and is not a secure production credenti
 - The page does not validate Scene ownership or gateway/Scene association locally; Cloud must enforce both.
 - The simulated presence payload uses fixed local test values. It is not an identity assertion for a real SL resident.
 - The page calls `window.open` on a successful response; browser popup policy may block it depending on user interaction timing.
-- Revision comparison is read-only: it reports changed manifest JSON Pointer paths and added/removed/changed asset digests; arrays are treated as a changed containing path rather than semantically reordered.\n- Revision restore is not an in-place rollback: Cloud creates a new immutable revision using the historical revision's exact asset-digest snapshot. Restore fails if a historical asset is missing or invalid. The UI requires an explicit confirmation.
+- Revision comparison is read-only: it reports changed manifest JSON Pointer paths and added/removed/changed asset digests; arrays are treated as a changed containing path rather than semantically reordered.
+- Revision restore is not an in-place rollback: Cloud creates a new immutable revision using the historical revision's exact asset-digest snapshot. Restore fails if a historical asset is missing or invalid. The UI requires an explicit confirmation.
 - It does not expose owner credential provisioning/revocation, binding region-identity editing, or gateway rotation. Binding enable/disable/delete and Gateway revocation are available from the helper.
 
 ### 5.1 Important preview prerequisite
