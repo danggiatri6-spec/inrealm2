@@ -241,7 +241,7 @@
       const from = document.getElementById('compareFromRevision').value.trim();
       const to = document.getElementById('compareToRevision').value.trim();
       if (!id) throw new Error('Scene ID is required.');
-      if (!/^\\d+$/.test(from) || Number(from) < 1 || !/^\\d+$/.test(to) || Number(to) < 1 || from === to) {
+      if (!/^\d+$/.test(from) || Number(from) < 1 || !/^\d+$/.test(to) || Number(to) < 1 || from === to) {
         throw new Error('Enter two distinct positive revision numbers.');
       }
       const url = base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions/' +
