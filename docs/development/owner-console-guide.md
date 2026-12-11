@@ -11,10 +11,11 @@ The page currently provides a small set of direct Cloud API operations:
 - upload a Scene asset to an explicit manifest path;
 - author/edit a Scene Pack v1 manifest in JSON and create an immutable Scene Revision;
 - create a gateway and display its one-time token;
-- bind a gateway to the selected Scene;
+- list gateways and revoke the selected gateway;
+- bind a gateway to the selected Scene and list current bindings;
 - simulate an SL region-presence request using the gateway token and open the returned preview URL.
 
-It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, revision history/diff, credential provisioning/revocation, gateway rotation, binding management, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
+It does not provide full Scene editing, asset browsing/deletion, batch upload, a structured visual manifest editor, revision history/diff, credential provisioning/revocation, gateway rotation, binding update/deletion, audit history, or production-grade account/session management. Asset upload and manifest editing are available only through the minimal one-file/JSON workflow described below.
 
 ## 2. Implementation structure
 
@@ -43,6 +44,9 @@ There is no frontend framework, package manager, bundler, router, shared API cli
 | Upload asset | `PUT /api/v1/scenes/{id}/assets/{path}` (multipart form field `file`) | `X-API-Key` |
 | Create revision | `POST /api/v1/scenes/{id}/revisions` with `{manifest}` | `X-API-Key` |
 | Create gateway | `POST /api/v1/gateways` | `X-API-Key` |
+| List gateways | `GET /api/v1/gateways` | `X-API-Key` |
+| Revoke gateway | `POST /api/v1/gateways/{id}/revoke` | `X-API-Key` |
+| List bindings | `GET /api/v1/bindings` | `X-API-Key` |
 | Bind gateway | `POST /api/v1/bindings` | `X-API-Key` |
 | Simulate presence | `POST /api/v1/sl/region-presence` | `X-InRealm-Gateway` |
 
@@ -69,7 +73,7 @@ This page is served as static JavaScript and is not a secure production credenti
 - The page does not validate Scene ownership or gateway/Scene association locally; Cloud must enforce both.
 - The simulated presence payload uses fixed local test values. It is not an identity assertion for a real SL resident.
 - The page calls `window.open` on a successful response; browser popup policy may block it depending on user interaction timing.
-- It does not expose owner credential provisioning/revocation or gateway revocation, even though Cloud has dedicated endpoints.
+- It does not expose owner credential provisioning/revocation, binding update/deletion, or gateway rotation. Gateway revocation is now available from the helper.
 
 ### 5.1 Important preview prerequisite
 
