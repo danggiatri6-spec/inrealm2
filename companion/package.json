@@ -1,0 +1,39 @@
+{
+  "name": "inrealm-companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "InRealm external 3D renderer proof of concept",
+  "main": "src/main.cjs",
+  "scripts": {
+    "build:renderer": "vite build --config vite.config.js",
+    "start": "npm run build:renderer && electron .",
+    "dev": "npm run start",
+    "dist:win": "npm run build:renderer && electron-builder --win portable",
+    "pack": "npm run build:renderer && electron-builder --dir",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "electron": "^39.2.7",
+    "electron-builder": "^26.0.12",
+    "vite": "^7.2.2"
+  },
+  "build": {
+    "appId": "com.inrealm.companion",
+    "productName": "InRealm Companion",
+    "files": [
+      "src/main.cjs",
+      "src/preload.cjs",
+      "dist-renderer/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ]
+    },
+    "artifactName": "InRealm-Companion-${version}-${arch}.${ext}"
+  }
+}
