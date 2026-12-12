@@ -1,1 +1,0 @@
-"""Scene Pack tests."""
