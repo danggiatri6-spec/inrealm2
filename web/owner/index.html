@@ -20,6 +20,17 @@
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     @media (max-width: 700px) { .row { grid-template-columns: 1fr; } }
     .card { border: 1px solid #243041; border-radius: 12px; padding: 16px; margin: 16px 0; background: #141922; }
+    .diff-panel { margin-top: 14px; border: 1px solid #2b394b; border-radius: 10px; padding: 14px; background: #10151d; }
+    .diff-panel h3 { font-size: 1rem; margin: 14px 0 8px; }
+    .diff-panel h3:first-child { margin-top: 0; }
+    .diff-summary { color: #aeb9c7; font-size: .88rem; margin-bottom: 10px; }
+    .diff-list { list-style: none; padding: 0; margin: 0; }
+    .diff-list li { padding: 8px 0; border-top: 1px solid #243041; overflow-wrap: anywhere; }
+    .diff-path { font-family: ui-monospace, monospace; color: #e8eaed; }
+    .diff-detail { display: block; color: #9aa3af; font: 12px ui-monospace, monospace; margin-top: 4px; overflow-wrap: anywhere; }
+    .diff-empty { color: #9aa3af; font-size: .9rem; }
+    .asset-entry { border-top: 1px solid #243041; padding: 10px 0; overflow-wrap: anywhere; }
+    .asset-meta { color: #9aa3af; font: 12px ui-monospace, monospace; margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -30,9 +41,9 @@
     <label>API base</label>
     <input id="base" value="http://127.0.0.1:8000" />
     <label>Owner API key</label>
-    <input id="key" value="dev-owner-key-change-me" />
-    <button onclick="listScenes()">List scenes</button>
-    <button class="secondary" onclick="createScene()">Create scene</button>
+    <input id="key" type="password" autocomplete="off" placeholder="Paste owner API key" />
+    <button onclick="runAction(listScenes, this)">List scenes</button>
+    <button class="secondary" onclick="runAction(createScene, this)">Create scene</button>
   </div>
 
   <div class="card">
@@ -48,18 +59,109 @@
           <option value="published">published</option>
         </select>
       </div>
+      <div>
+        <label>Visibility</label>
+        <select id="visibility">
+          <option value="private">private</option>
+          <option value="unlisted">unlisted</option>
+          <option value="public">public</option>
+        </select>
+      </div>
     </div>
-    <button onclick="setStatus()">Update status</button>
-    <button class="secondary" onclick="createGateway()">Create gateway</button>
-    <button class="secondary" onclick="bindGateway()">Bind gateway → scene</button>
+    <button onclick="runAction(setStatus, this)">Update status</button>
+    <button class="secondary" onclick="runAction(createGateway, this)">Create gateway</button>
+    <button class="secondary" onclick="runAction(listGateways, this)">List gateways</button>
+    <button class="secondary" onclick="runAction(revokeGateway, this)">Revoke selected gateway</button>
+    <button class="secondary" onclick="runAction(bindGateway, this)">Bind gateway → scene</button>
+    <button class="secondary" onclick="runAction(listBindings, this)">List bindings</button>
+    <label>Binding ID (from List bindings)</label>
+    <input id="bindingId" inputmode="numeric" placeholder="Binding ID" />
+    <button class="secondary" onclick="runAction(enableBinding, this)">Enable selected binding</button>
+    <button class="secondary" onclick="runAction(disableBinding, this)">Disable selected binding</button>
+    <button class="secondary" onclick="runAction(deleteBinding, this)">Delete selected binding</button>
+  </div>
+
+  <div class="card">
+    <h2>Scene assets and revisions</h2>
+    <p class="muted">Upload one referenced file at a time, then create an immutable revision from the manifest. GLB is preferred; environment images should be 2:1 equirectangular panoramas.</p>
+    <label>Asset directory (must match the Manifest path prefix)</label>
+    <input id="assetPath" value="assets/environment" />
+    <label>Asset files (multiple files upload sequentially into this directory)</label>
+    <input id="assetFile" type="file" multiple />
+    <button onclick="runAction(uploadAsset, this)">Upload selected files</button>
+    <button class="secondary" onclick="runAction(listSceneAssets, this)">Refresh asset inventory</button>
+    <label>Integrity audit offset (distinct SHA-256 digests)</label>
+    <input id="assetAuditOffset" type="number" min="0" step="50" value="0" />
+    <button class="secondary" onclick="runAction(auditSceneAssets, this)">Audit next 50 referenced blobs</button>
+    <section id="assetIntegrityAudit" class="diff-panel" aria-live="polite" hidden></section>
+    <details class="diff-panel">
+      <summary style="cursor:pointer;font-weight:600">Repair one immutable revision asset</summary>
+      <p class="muted">Only restore bytes that exactly match an existing Scene Revision SHA-256 and size. This does not change revision history or quota records.</p>
+      <label>Historical asset path</label><input id="repairAssetPath" placeholder="assets/models/example.glb" />
+      <div class="row">
+        <div><label>Revision number</label><input id="repairRevisionNumber" type="number" min="1" step="1" /></div>
+        <div><label>Expected SHA-256</label><input id="repairSha256" placeholder="64 lowercase hex characters" /></div>
+      </div>
+      <label>Exact replacement file</label><input id="repairAssetFile" type="file" />
+      <button class="secondary" onclick="runAction(repairSceneAsset, this)">Verify and restore exact bytes</button>
+    </details>
+    <section id="sceneAssetInventory" class="diff-panel" aria-live="polite" hidden></section>
+    <details open class="diff-panel" style="margin:12px 0">
+      <summary style="cursor:pointer;font-weight:600">Structured Scene Pack editor</summary>
+      <p class="muted">Edit common fields below. Use the JSON editor for advanced review; syncing from the form replaces the manifest with the supported v1 fields.</p>
+      <label>Scene title</label><input id="formSceneTitle" value="My Scene" maxlength="160" />
+      <label>Scene description</label><textarea id="formSceneDescription" rows="2" maxlength="4000">A private scene</textarea>
+      <label>Environment image asset path</label><input id="formEnvironmentImage" value="assets/environment/ocean.jpg" />
+      <div class="row">
+        <div><label>Environment rotation (degrees)</label><input id="formEnvironmentRotation" type="number" min="-360000" max="360000" step="any" value="0" /></div>
+        <div><label>Environment exposure</label><input id="formEnvironmentExposure" type="number" min="0.000001" max="64" step="any" value="1" /></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:12px"><strong>Static GLTF / GLB models</strong><button class="secondary" type="button" onclick="addModelRow()">Add model</button></div>
+      <div id="formModels"></div>
+      <button class="secondary" type="button" onclick="syncFormToManifest()">Apply form to JSON</button>
+      <button class="secondary" type="button" onclick="loadFormFromManifest()">Load JSON into form</button>
+      <p class="muted">Model transform defaults: position [0,0,0], quaternion [0,0,0,1], scale [1,1,1]. Paths must match uploaded asset paths exactly.</p>
+    </details>
+    <label>Scene Pack v1 manifest JSON</label>
+    <textarea id="manifest" rows="18" style="font-family:ui-monospace,monospace">{
+  "format": "inrealm-scene-pack",
+  "formatVersion": 1,
+  "scene": {
+    "id": "scene_example",
+    "title": "My Scene",
+    "description": "A private scene"
+  },
+  "content": {
+    "environment": {
+      "type": "equirectangular",
+      "image": "assets/environment/ocean.jpg",
+      "rotationDegrees": 0,
+      "exposure": 1
+    },
+    "models": []
+  }
+}</textarea>
+    <button class="secondary" onclick="runAction(loadManifestExample, this)">Reset example manifest</button>
+    <button onclick="runAction(createRevision, this)">Create revision</button>
+    <button class="secondary" onclick="runAction(listRevisions, this)">List revision history</button>
+    <label>Compare from revision</label>
+    <input id="compareFromRevision" inputmode="numeric" placeholder="Older revision number" />
+    <label>Compare to revision</label>
+    <input id="compareToRevision" inputmode="numeric" placeholder="Newer revision number" />
+    <button class="secondary" onclick="runAction(compareRevisions, this)">Compare revisions</button>
+    <section id="revisionCompareOutput" class="diff-panel" aria-live="polite" hidden></section>
+    <label>Historical revision number</label>
+    <input id="revisionNumber" inputmode="numeric" placeholder="Revision number" />
+    <button class="secondary" onclick="runAction(restoreRevision, this)">Restore selected revision as new revision</button>
+    <p class="muted">After upload, the file path must be referenced by the manifest. Revision creation validates the manifest and all referenced assets; publishing is a separate status change.</p>
   </div>
 
   <div class="card">
     <label>Gateway ID</label>
     <input id="gatewayId" />
     <label>Gateway token (from create response)</label>
-    <input id="gatewayToken" />
-    <button onclick="simulatePresence()">Simulate SL presence</button>
+    <input id="gatewayToken" type="password" autocomplete="off" />
+    <button onclick="runAction(simulatePresence, this)">Simulate SL presence</button>
   </div>
 
   <pre id="out">Ready.</pre>
@@ -67,46 +169,517 @@
   <script>
     const out = document.getElementById('out');
     function log(x) { out.textContent = typeof x === 'string' ? x : JSON.stringify(x, null, 2); }
+
+    async function runAction(action, button) {
+      if (button?.disabled) return;
+      if (button) { button.disabled = true; button.dataset.originalText = button.textContent; button.textContent = 'Working…'; }
+      try { await action(); }
+      catch (error) { log({ error: error.message || String(error) }); }
+      finally {
+        if (button) { button.disabled = false; button.textContent = button.dataset.originalText || button.textContent; }
+      }
+    }
+
+    async function apiFetch(url, options = {}) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      try {
+        const response = await fetch(url, { ...options, signal: controller.signal, redirect: 'error' });
+        const raw = await response.text();
+        let data = null;
+        if (raw) {
+          try { data = JSON.parse(raw); }
+          catch (_) { data = { detail: raw.slice(0, 2000) }; }
+        }
+        if (!response.ok) {
+          const detail = data && (data.detail || data.message || data.error);
+          throw new Error('Cloud API ' + response.status + ': ' + (typeof detail === 'string' ? detail : JSON.stringify(detail || data)));
+        }
+        return { status: response.status, data };
+      } catch (error) {
+        if (error.name === 'AbortError') throw new Error('Cloud API request timed out after 20 seconds.');
+        if (error.name === 'TypeError') throw new Error('Network/CORS request failed. Check the Cloud origin, TLS and CORS configuration.');
+        throw error;
+      } finally { clearTimeout(timeout); }
+    }
     function headers(json = true) {
-      const h = { 'X-API-Key': document.getElementById('key').value };
+      const key = document.getElementById('key').value.trim();
+      if (!key) throw new Error('Owner API key is required.');
+      const h = { 'X-API-Key': key };
       if (json) h['Content-Type'] = 'application/json';
       return h;
     }
-    function base() { return document.getElementById('base').value.replace(/\/$/, ''); }
+    function base() {
+      const raw = document.getElementById('base').value.trim();
+      let url;
+      try { url = new URL(raw); }
+      catch (_) { throw new Error('API base must be a valid absolute URL.'); }
+      const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+      const localHttp = url.protocol === 'http:' && localHosts.has(url.hostname);
+      if (url.protocol !== 'https:' && !localHttp) {
+        throw new Error('API base must use HTTPS (HTTP is allowed only for localhost development).');
+      }
+      if (url.username || url.password || (url.pathname !== '/' && url.pathname !== '') || url.search || url.hash) {
+        throw new Error('API base must be an origin only: no credentials, path, query or fragment.');
+      }
+      return url.origin;
+    }
 
     async function listScenes() {
-      const r = await fetch(base() + '/api/v1/scenes', { headers: headers(false) });
-      log(await r.json());
+      const r = await apiFetch(base() + '/api/v1/scenes', { headers: headers(false) });
+      log(r.data);
     }
     async function createScene() {
-      const r = await fetch(base() + '/api/v1/scenes', {
+      const r = await apiFetch(base() + '/api/v1/scenes', {
         method: 'POST', headers: headers(),
-        body: JSON.stringify({ title: 'Untitled Scene', visibility: 'private' })
+        body: JSON.stringify({ title: 'Untitled Scene', visibility: document.getElementById('visibility').value })
       });
-      const j = await r.json();
+      const j = r.data;
       if (j.id) document.getElementById('sceneId').value = j.id;
       log(j);
     }
     async function setStatus() {
       const id = document.getElementById('sceneId').value;
-      const r = await fetch(base() + '/api/v1/scenes/' + encodeURIComponent(id), {
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id), {
         method: 'PATCH', headers: headers(),
-        body: JSON.stringify({ status: document.getElementById('status').value })
+        body: JSON.stringify({
+          status: document.getElementById('status').value,
+          visibility: document.getElementById('visibility').value
+        })
       });
-      log(await r.json());
+      log(r.data);
     }
+    function renderSceneAssetInventory(data) {
+      const panel = document.getElementById('sceneAssetInventory');
+      panel.replaceChildren();
+      panel.hidden = false;
+      const summary = document.createElement('p');
+      summary.className = 'diff-summary';
+      summary.textContent = 'Assets: ' + data.total_assets + ' total · ' + data.referenced_assets +
+        ' referenced by immutable revisions · ' + data.unreferenced_assets + ' not yet referenced';
+      panel.appendChild(summary);
+      const note = document.createElement('p');
+      note.className = 'diff-summary';
+      note.textContent = 'This inventory reports database metadata and immutable revision references. Run the bounded integrity audit below to verify actual object bytes and SHA-256. The audit is read-only; no repair or delete action is available.';
+      panel.appendChild(note);
+      const revision = document.createElement('p');
+      revision.className = 'diff-summary';
+      revision.textContent = 'Current revision: ' + String(data.current_revision ?? 0);
+      panel.appendChild(revision);
+      if (data.manifest_validation_error) {
+        const invalid = document.createElement('p');
+        invalid.className = 'diff-empty';
+        invalid.textContent = 'Manifest validation error: ' + data.manifest_validation_error;
+        panel.appendChild(invalid);
+      }
+      const missingLinks = Array.isArray(data.manifest_missing_revision_links) ? data.manifest_missing_revision_links : [];
+      const missingMetadata = Array.isArray(data.manifest_missing_metadata_assets) ? data.manifest_missing_metadata_assets : [];
+      const refs = Array.isArray(data.manifest_references) ? data.manifest_references : [];
+      const refSummary = document.createElement('p');
+      refSummary.className = 'diff-summary';
+      refSummary.textContent = 'Current Manifest references: ' + refs.length +
+        ' · missing revision links: ' + missingLinks.length +
+        ' · missing upload metadata: ' + missingMetadata.length;
+      panel.appendChild(refSummary);
+      for (const ref of refs) {
+        const line = document.createElement('div');
+        line.className = 'asset-meta';
+        const status = !ref.revision_linked ? 'MISSING CURRENT REVISION LINK' :
+          (!ref.upload_metadata_present ? 'REVISION LINK PRESENT; UPLOAD METADATA MISSING' : 'OK');
+        line.textContent = status + ' · ' + ref.path + (ref.sha256 ? ' · ' + ref.sha256 : '');
+        panel.appendChild(line);
+      }
+      if (!Array.isArray(data.assets) || data.assets.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'diff-empty';
+        empty.textContent = 'No uploaded or revision-linked assets for this Scene.';
+        panel.appendChild(empty);
+        return;
+      }
+      for (const asset of data.assets) {
+        const entry = document.createElement('div');
+        entry.className = 'asset-entry';
+        const path = document.createElement('strong');
+        path.textContent = asset.path || '(unknown path)';
+        entry.appendChild(path);
+        const digest = document.createElement('div');
+        digest.className = 'asset-meta';
+        digest.textContent = 'SHA-256: ' + (asset.sha256 || '—');
+        entry.appendChild(digest);
+        const meta = document.createElement('div');
+        meta.className = 'asset-meta';
+        meta.textContent = String(asset.size_bytes ?? '—') + ' bytes · ' +
+          (asset.media_type || 'unknown media type') + ' · ' +
+          (asset.referenced ? 'Referenced by revisions: ' + (asset.referenced_by_revisions || []).join(', ') : 'Not referenced by any revision') +
+          (asset.current_revision_referenced ? ' · USED BY CURRENT REVISION' : '');
+        entry.appendChild(meta);
+        panel.appendChild(entry);
+      }
+    }
+
+    async function listSceneAssets() {
+      const id = document.getElementById('sceneId').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets', {
+        headers: headers(false)
+      });
+      renderSceneAssetInventory(r.data);
+      log({ asset_inventory_loaded: true, total_assets: r.data.total_assets,
+        referenced_assets: r.data.referenced_assets, unreferenced_assets: r.data.unreferenced_assets });
+    }
+
+
+    async function auditSceneAssets() {
+      const id = document.getElementById('sceneId').value.trim();
+      const offset = Number(document.getElementById('assetAuditOffset').value || 0);
+      if (!id) throw new Error('Scene ID is required.');
+      if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Audit offset must be a non-negative integer.');
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/integrity-audit', {
+        method: 'POST', headers: headers(), body: JSON.stringify({ offset, limit: 50 })
+      });
+      const data = r.data, panel = document.getElementById('assetIntegrityAudit');
+      panel.replaceChildren(); panel.hidden = false;
+      const summary = document.createElement('p'); summary.className = 'diff-summary';
+      summary.textContent = 'Checked ' + data.checked_count + ' of ' + data.total_digests +
+        ' distinct digests · verified ' + data.verified_count + ' · missing ' + data.missing_count +
+        ' · corrupt ' + data.corrupt_count + ' · unavailable ' + data.unavailable_count +
+        ' · read-only: ' + data.read_only + ' · deletion performed: ' + data.deletion_performed;
+      panel.appendChild(summary);
+      for (const asset of data.assets || []) {
+        const line = document.createElement('div'); line.className = 'asset-meta';
+        line.textContent = asset.status.toUpperCase() + ' · ' + asset.sha256 + ' · ' +
+          (asset.size_bytes ?? '—') + ' bytes · paths: ' + asset.paths.join(', ') +
+          ' · revisions: ' + asset.referenced_by_revisions.join(', ');
+        panel.appendChild(line);
+      }
+      document.getElementById('assetAuditOffset').value = String(offset + data.checked_count);
+      if (data.has_more) {
+        const next = document.createElement('p'); next.className = 'diff-summary';
+        next.textContent = 'More digests remain. Run the audit again to check the next page.';
+        panel.appendChild(next);
+      }
+      log({ integrity_audit_complete: true, checked_count: data.checked_count,
+        verified_count: data.verified_count, missing_count: data.missing_count,
+        corrupt_count: data.corrupt_count, unavailable_count: data.unavailable_count,
+        has_more: data.has_more });
+    }
+
+    async function repairSceneAsset() {
+      const id = document.getElementById('sceneId').value.trim();
+      const assetPath = document.getElementById('repairAssetPath').value.trim();
+      const revision = Number(document.getElementById('repairRevisionNumber').value);
+      const digest = document.getElementById('repairSha256').value.trim();
+      const file = document.getElementById('repairAssetFile').files?.[0];
+      if (!id || !assetPath || !Number.isSafeInteger(revision) || revision < 1 || !/^[0-9a-f]{64}$/.test(digest) || !file) {
+        throw new Error('Scene, asset path, positive revision, 64-character SHA-256 and replacement file are required.');
+      }
+      if (!confirm('Restore this object only if its bytes match the immutable revision SHA-256? Existing history and quota records will not be changed.')) return;
+      const form = new FormData();
+      form.append('file', file);
+      const url = base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/repair/' +
+        assetPath.split('/').map(encodeURIComponent).join('/') +
+        '?revision_number=' + encodeURIComponent(String(revision)) + '&sha256=' + encodeURIComponent(digest);
+      const r = await apiFetch(url, { method: 'POST', headers: headers(false), body: form });
+      log({ repair_complete: true, result: r.data });
+      document.getElementById('assetAuditOffset').value = '0';
+      await auditSceneAssets();
+      await listSceneAssets();
+    }
+
+    async function uploadAsset() {
+      const id = document.getElementById('sceneId').value.trim();
+      const prefix = document.getElementById('assetPath').value.trim().replace(/\/+$/, '');
+      const files = Array.from(document.getElementById('assetFile').files || []);
+      if (!id || !prefix || files.length === 0) {
+        log('Scene ID, asset directory and at least one file are required.');
+        return;
+      }
+      if (files.length > 100) {
+        log('Select no more than 100 files per upload batch.');
+        return;
+      }
+      const names = files.map(file => file.name);
+      if (new Set(names).size !== names.length) {
+        log('Selected files contain duplicate names. Upload them in separate batches or rename them to avoid path overwrites.');
+        return;
+      }
+      const results = [];
+      for (const file of files) {
+        const path = prefix + '/' + file.name;
+        const form = new FormData();
+        form.append('file', file);
+        try {
+          const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/assets/' +
+            path.split('/').map(encodeURIComponent).join('/'), {
+              method: 'PUT', headers: headers(false), body: form
+            });
+          results.push({ path, status: r.status, ok: true });
+        } catch (error) {
+          results.push({ path, ok: false, error: String(error) });
+        }
+      }
+      await listSceneAssets();
+      log({ batch_upload_complete: true, uploaded: results.filter(x => x.ok).length,
+        failed: results.filter(x => !x.ok).length, results });
+    }
+    function modelField(label, value, placeholder, type = 'text') {
+      const wrap = document.createElement('div');
+      const caption = document.createElement('label'); caption.textContent = label; wrap.appendChild(caption);
+      const input = document.createElement('input'); input.type = type; input.value = value ?? ''; input.placeholder = placeholder || ''; wrap.appendChild(input);
+      return { wrap, input };
+    }
+
+    function addModelRow(model = {}) {
+      const host = document.getElementById('formModels');
+      const card = document.createElement('div'); card.className = 'card';
+      const top = document.createElement('div'); top.className = 'row';
+      const id = modelField('Model ID', model.id || '', 'chair_01');
+      const name = modelField('Display name', model.name || '', 'Lounge chair');
+      const asset = modelField('Asset path', model.asset || '', 'assets/models/chair.glb');
+      top.append(id.wrap, name.wrap, asset.wrap); card.appendChild(top);
+      const transforms = document.createElement('div'); transforms.className = 'row';
+      const position = modelField('Position X, Y, Z', (model.position || [0,0,0]).join(', '), '0, 0, 0');
+      const rotation = modelField('Rotation quaternion X, Y, Z, W', (model.rotation || [0,0,0,1]).join(', '), '0, 0, 0, 1');
+      const scale = modelField('Scale X, Y, Z', (model.scale || [1,1,1]).join(', '), '1, 1, 1');
+      transforms.append(position.wrap, rotation.wrap, scale.wrap); card.appendChild(transforms);
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'secondary'; remove.textContent = 'Remove model';
+      remove.addEventListener('click', () => card.remove()); card.appendChild(remove);
+      card._modelInputs = { id:id.input, name:name.input, asset:asset.input, position:position.input, rotation:rotation.input, scale:scale.input };
+      host.appendChild(card);
+    }
+
+    function parseVectorField(input, length, label) {
+      const values = input.value.split(',').map(part => Number(part.trim()));
+      if (values.length !== length || values.some(value => !Number.isFinite(value))) {
+        throw new Error(label + ' must contain exactly ' + length + ' finite comma-separated numbers.');
+      }
+      return values;
+    }
+
+    function syncFormToManifest() {
+      const title = document.getElementById('formSceneTitle').value.trim();
+      const description = document.getElementById('formSceneDescription').value;
+      const image = document.getElementById('formEnvironmentImage').value.trim();
+      const rotation = Number(document.getElementById('formEnvironmentRotation').value);
+      const exposure = Number(document.getElementById('formEnvironmentExposure').value);
+      if (!title || title.length > 160) throw new Error('Scene title is required and must be at most 160 characters.');
+      if (!image.startsWith('assets/environment/') || !/\\.(jpg|jpeg|png|webp)$/i.test(image)) throw new Error('Environment image must be JPG, PNG or WebP under assets/environment/.');
+      if (!Number.isFinite(rotation) || rotation < -360000 || rotation > 360000) throw new Error('Environment rotation is out of range.');
+      if (!Number.isFinite(exposure) || exposure <= 0 || exposure > 64) throw new Error('Environment exposure must be greater than 0 and at most 64.');
+      const sceneId = document.getElementById('sceneId').value.trim() || 'scene_example';
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(sceneId)) throw new Error('Scene ID may contain only letters, digits, underscore and hyphen (max 128).');
+      const models = [];
+      for (const card of document.querySelectorAll('#formModels .card')) {
+        const v = card._modelInputs;
+        const id = v.id.value.trim(), asset = v.asset.value.trim();
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) throw new Error('Each model needs a unique valid Model ID.');
+        if (!asset.startsWith('assets/models/') || !/\\.(gltf|glb)$/i.test(asset)) throw new Error('Model asset must be .gltf or .glb under assets/models/.');
+        const item = { id, asset, position:parseVectorField(v.position,3,'Position'), rotation:parseVectorField(v.rotation,4,'Rotation'), scale:parseVectorField(v.scale,3,'Scale') };
+        if (v.name.value.trim()) item.name = v.name.value.trim();
+        models.push(item);
+      }
+      if (new Set(models.map(model => model.id)).size !== models.length) throw new Error('Model IDs must be unique.');
+      const manifest = {
+        format:'inrealm-scene-pack', formatVersion:1,
+        scene:{ id:sceneId, title, description },
+        content:{ environment:{ type:'equirectangular', image, rotationDegrees:rotation, exposure }, models }
+      };
+      document.getElementById('manifest').value = JSON.stringify(manifest, null, 2);
+      log('Structured fields applied to Scene Pack JSON. Review the manifest and ensure every referenced asset has been uploaded before creating a revision.');
+    }
+
+    function loadFormFromManifest() {
+      let manifest;
+      try { manifest = JSON.parse(document.getElementById('manifest').value); }
+      catch (error) { throw new Error('Manifest JSON is invalid: ' + error.message); }
+      if (!manifest || manifest.format !== 'inrealm-scene-pack' || manifest.formatVersion !== 1 || !manifest.scene || !manifest.content) throw new Error('Expected a Scene Pack v1 manifest.');
+      document.getElementById('formSceneTitle').value = manifest.scene.title || '';
+      document.getElementById('formSceneDescription').value = manifest.scene.description || '';
+      const env = manifest.content.environment || {};
+      document.getElementById('formEnvironmentImage').value = env.image || '';
+      document.getElementById('formEnvironmentRotation').value = env.rotationDegrees ?? 0;
+      document.getElementById('formEnvironmentExposure').value = env.exposure ?? 1;
+      document.getElementById('sceneId').value = manifest.scene.id || '';
+      const host = document.getElementById('formModels'); host.replaceChildren();
+      for (const model of (Array.isArray(manifest.content.models) ? manifest.content.models : [])) addModelRow(model);
+      log('Supported Scene Pack fields loaded into the structured editor.');
+    }
+
+    async function createRevision() {
+      const id = document.getElementById('sceneId').value.trim();
+      if (!id) { log('Scene ID is required.'); return; }
+      let manifest;
+      try { manifest = JSON.parse(document.getElementById('manifest').value); }
+      catch (e) { log('Manifest JSON is invalid: ' + e.message); return; }
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
+        method: 'POST', headers: headers(), body: JSON.stringify({ manifest })
+      });
+      log({ status: r.status, result: r.data });
+    }
+    async function listRevisions() {
+      const id = document.getElementById('sceneId').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions', {
+        headers: headers(false)
+      });
+      log(r.data);
+    }
+    function appendDiffSection(panel, heading, items, renderItem) {
+      const sectionTitle = document.createElement('h3');
+      sectionTitle.textContent = heading + ' (' + items.length + ')';
+      panel.appendChild(sectionTitle);
+      if (!items.length) {
+        const empty = document.createElement('p');
+        empty.className = 'diff-empty';
+        empty.textContent = 'No changes';
+        panel.appendChild(empty);
+        return;
+      }
+      const list = document.createElement('ul');
+      list.className = 'diff-list';
+      for (const item of items) {
+        const row = document.createElement('li');
+        renderItem(row, item);
+        list.appendChild(row);
+      }
+      panel.appendChild(list);
+    }
+
+    function appendDiffText(parent, value, className) {
+      const node = document.createElement('span');
+      if (className) node.className = className;
+      node.textContent = value == null ? '—' : String(value);
+      parent.appendChild(node);
+      return node;
+    }
+
+    function renderRevisionCompare(data) {
+      const panel = document.getElementById('revisionCompareOutput');
+      panel.replaceChildren();
+      panel.hidden = false;
+      const from = data.from_revision ?? data.from_revision_number ?? '?';
+      const to = data.to_revision ?? data.to_revision_number ?? '?';
+      const summary = document.createElement('p');
+      summary.className = 'diff-summary';
+      summary.textContent = 'Revision ' + from + ' → ' + to + ' · Read-only comparison';
+      panel.appendChild(summary);
+
+      const paths = Array.isArray(data.manifest_changed_paths) ? data.manifest_changed_paths : [];
+      const added = Array.isArray(data.assets_added) ? data.assets_added : [];
+      const removed = Array.isArray(data.assets_removed) ? data.assets_removed : [];
+      const changed = Array.isArray(data.assets_changed) ? data.assets_changed : [];
+
+      appendDiffSection(panel, 'Manifest paths changed', paths, (row, path) => {
+        appendDiffText(row, path, 'diff-path');
+      });
+      appendDiffSection(panel, 'Assets added', added, (row, asset) => {
+        appendDiffText(row, typeof asset === 'string' ? asset : asset.path, 'diff-path');
+        if (asset && typeof asset === 'object' && asset.sha256) appendDiffText(row, 'SHA-256: ' + asset.sha256, 'diff-detail');
+      });
+      appendDiffSection(panel, 'Assets removed', removed, (row, asset) => {
+        appendDiffText(row, typeof asset === 'string' ? asset : asset.path, 'diff-path');
+        if (asset && typeof asset === 'object' && asset.sha256) appendDiffText(row, 'SHA-256: ' + asset.sha256, 'diff-detail');
+      });
+      appendDiffSection(panel, 'Assets changed', changed, (row, asset) => {
+        appendDiffText(row, asset.path, 'diff-path');
+        appendDiffText(row, 'From SHA-256: ' + (asset.from_sha256 || '—'), 'diff-detail');
+        appendDiffText(row, 'To SHA-256: ' + (asset.to_sha256 || '—'), 'diff-detail');
+      });
+      const changedCount = paths.length + added.length + removed.length + changed.length;
+      const footer = document.createElement('p');
+      footer.className = 'diff-summary';
+      footer.textContent = changedCount ? changedCount + ' reported change item(s).' : 'The two revisions are identical for the compared manifest and asset snapshot.';
+      panel.appendChild(footer);
+    }
+
+    async function compareRevisions() {
+      const id = document.getElementById('sceneId').value.trim();
+      const from = document.getElementById('compareFromRevision').value.trim();
+      const to = document.getElementById('compareToRevision').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      if (!/^\d+$/.test(from) || Number(from) < 1 || !/^\d+$/.test(to) || Number(to) < 1 || from === to) {
+        throw new Error('Enter two distinct positive revision numbers.');
+      }
+      const url = base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions/' +
+        encodeURIComponent(from) + '/compare/' + encodeURIComponent(to);
+      const r = await apiFetch(url, { headers: headers(false) });
+      if (!r.data || typeof r.data !== 'object') throw new Error('Cloud returned an invalid revision comparison response.');
+      renderRevisionCompare(r.data);
+      log({ comparison_rendered: true, from_revision: from, to_revision: to });
+    }
+    async function restoreRevision() {
+      const id = document.getElementById('sceneId').value.trim();
+      const number = document.getElementById('revisionNumber').value.trim();
+      if (!id) throw new Error('Scene ID is required.');
+      if (!/^\d+$/.test(number) || Number(number) < 1) throw new Error('A positive revision number is required.');
+      if (!confirm('Restore revision ' + number + '? Cloud will create a new revision and preserve all existing history.')) return;
+      const r = await apiFetch(base() + '/api/v1/scenes/' + encodeURIComponent(id) + '/revisions/' + encodeURIComponent(number) + '/restore', {
+        method: 'POST', headers: headers()
+      });
+      log(r.data);
+    }
+    function loadManifestExample() {
+      document.getElementById('manifest').value = JSON.stringify({
+        format: 'inrealm-scene-pack', formatVersion: 1,
+        scene: { id: 'scene_example', title: 'My Scene', description: 'A private scene' },
+        content: { environment: { type: 'equirectangular', image: 'assets/environment/ocean.jpg', rotationDegrees: 0, exposure: 1 }, models: [] }
+      }, null, 2);
+    }
+
     async function createGateway() {
-      const r = await fetch(base() + '/api/v1/gateways', {
+      const r = await apiFetch(base() + '/api/v1/gateways', {
         method: 'POST', headers: headers(),
         body: JSON.stringify({ label: 'from-owner-ui' })
       });
-      const j = await r.json();
+      const j = r.data;
       if (j.id) document.getElementById('gatewayId').value = j.id;
       if (j.token) document.getElementById('gatewayToken').value = j.token;
       log(j);
     }
+    async function listGateways() {
+      const r = await apiFetch(base() + '/api/v1/gateways', { headers: headers(false) });
+      log(r.data);
+    }
+    async function revokeGateway() {
+      const id = document.getElementById('gatewayId').value.trim();
+      if (!id) throw new Error('Gateway ID is required.');
+      if (!confirm('Revoke this gateway? Its region-presence and asset access will stop.')) return;
+      const r = await apiFetch(base() + '/api/v1/gateways/' + encodeURIComponent(id) + '/revoke', {
+        method: 'POST', headers: headers()
+      });
+      document.getElementById('gatewayToken').value = '';
+      log(r.data);
+    }
+    async function listBindings() {
+      const r = await apiFetch(base() + '/api/v1/bindings', { headers: headers(false) });
+      log(r.data);
+    }
+    async function setBindingEnabled(enabled) {
+      const id = document.getElementById('bindingId').value.trim();
+      if (!/^\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
+      const r = await apiFetch(base() + '/api/v1/bindings/' + encodeURIComponent(id), {
+        method: 'PATCH', headers: headers(),
+        body: JSON.stringify({ enabled })
+      });
+      log(r.data);
+    }
+    async function disableBinding() {
+      return setBindingEnabled(false);
+    }
+    async function enableBinding() {
+      return setBindingEnabled(true);
+    }
+    async function deleteBinding() {
+      const id = document.getElementById('bindingId').value.trim();
+      if (!/^\d+$/.test(id)) throw new Error('A numeric Binding ID is required.');
+      if (!confirm('Delete this region binding? New SL presence handoffs will stop matching it.')) return;
+      await apiFetch(base() + '/api/v1/bindings/' + encodeURIComponent(id), {
+        method: 'DELETE', headers: headers()
+      });
+      log({ deleted_binding_id: Number(id) });
+    }
     async function bindGateway() {
-      const r = await fetch(base() + '/api/v1/bindings', {
+      const r = await apiFetch(base() + '/api/v1/bindings', {
         method: 'POST', headers: headers(),
         body: JSON.stringify({
           gateway_id: document.getElementById('gatewayId').value,
@@ -115,14 +688,16 @@
           enabled: true
         })
       });
-      log(await r.json());
+      log(r.data);
     }
     async function simulatePresence() {
-      const r = await fetch(base() + '/api/v1/sl/region-presence', {
+      const token = document.getElementById('gatewayToken').value.trim();
+      if (!token) throw new Error('Gateway token is required.');
+      const r = await apiFetch(base() + '/api/v1/sl/region-presence', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-InRealm-Gateway': document.getElementById('gatewayToken').value
+          'X-InRealm-Gateway': token
         },
         body: JSON.stringify({
           region_name: 'Local',
@@ -131,7 +706,7 @@
           avatar_id: '11111111-1111-1111-1111-111111111111'
         })
       });
-      const j = await r.json();
+      const j = r.data;
       log(j);
       if (j.url) window.open(j.url, '_blank');
     }

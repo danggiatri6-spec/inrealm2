@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- Set this to the deployed Cloud API origin when Viewer and API are hosted separately. -->
+  <meta name="inrealm-cloud-api-base" content="" />
   <title>InRealm2 Scene Preview</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -59,9 +61,34 @@
       throw new Error('no ticket');
     }
 
-    // Fetch bootstrap JSON. Prefer Accept header so the same path can serve HTML or JSON.
+    // Configure the Cloud API origin at deployment time using the meta tag above.
+    // Empty configuration preserves same-origin development and legacy deployments.
+    const configuredApiBase = document
+      .querySelector('meta[name="inrealm-cloud-api-base"]')
+      ?.content.trim();
+    const cloudApiBase = new URL(configuredApiBase || location.origin, location.href);
+    if (!['http:', 'https:'].includes(cloudApiBase.protocol)) {
+      throw new Error('Cloud API base URL must use HTTP or HTTPS.');
+    }
+    if (cloudApiBase.username || cloudApiBase.password) {
+      throw new Error('Cloud API base URL must not contain credentials.');
+    }
+    if (cloudApiBase.pathname !== '/' || cloudApiBase.search || cloudApiBase.hash) {
+      throw new Error('Cloud API base URL must be an origin without a path, query, or fragment.');
+    }
+    if (location.protocol === 'https:' && cloudApiBase.protocol !== 'https:') {
+      throw new Error('An HTTPS Viewer requires an HTTPS Cloud API URL.');
+    }
+    const cloudApiOrigin = cloudApiBase.origin;
+
+    // Fetch preview bootstrap from Cloud. The Cloud deployment must allow this
+    // Viewer origin in its exact CORS allowlist; asset URLs are absolute Cloud URLs.
     async function loadBootstrap() {
-      const res = await fetch(`/api/v1/preview/${encodeURIComponent(ticket)}`);
+      const endpoint = new URL(
+        `/api/v1/preview/${encodeURIComponent(ticket)}`,
+        cloudApiOrigin,
+      );
+      const res = await fetch(endpoint.toString(), { headers: { Accept: 'application/json' } });
       if (!res.ok) {
         const t = await res.text();
         throw new Error(`Ticket error (${res.status}): ${t.slice(0, 200)}`);
@@ -114,18 +141,61 @@
 
     function assetUrl(assets, path) {
       const a = assets.find(x => x.path === path);
-      return a ? a.url : null;
+      if (!a) return null;
+      // Asset grants must remain on the configured Cloud origin. Do not let
+      // a malformed API response redirect the Viewer to an unrelated host.
+      const url = new URL(a.url, cloudApiOrigin);
+      if (url.origin !== cloudApiOrigin) {
+        throw new Error('Cloud returned an asset URL outside the configured API origin.');
+      }
+      if (!url.pathname.startsWith('/api/v1/delivery/assets/')) {
+        throw new Error('Cloud returned an invalid asset-grant URL.');
+      }
+      if (url.search || url.hash || url.username || url.password) {
+        throw new Error('Cloud returned an asset URL with unexpected URL components.');
+      }
+      return url.toString();
+    }
+
+    async function fetchVerifiedAsset(assets, path) {
+      const asset = assets.find(x => x.path === path);
+      if (!asset) return null;
+      const url = assetUrl(assets, path);
+      if (!/^[0-9a-f]{64}$/i.test(asset.sha256 || '')) {
+        throw new Error('Cloud returned an invalid SHA-256 digest for an asset.');
+      }
+      const response = await fetch(url, {
+        headers: { Accept: asset.media_type || '*/*' },
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (!response.ok) {
+        throw new Error(`Asset download failed (${response.status}): ${path}`);
+      }
+      const bytes = await response.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+      if (actual !== asset.sha256.toLowerCase()) {
+        throw new Error(`Asset SHA-256 mismatch: ${path}`);
+      }
+      return { bytes, mediaType: asset.media_type || 'application/octet-stream' };
     }
 
     async function applyEnvironment(manifest, assets) {
       const env = manifest?.content?.environment;
       if (!env || env.type !== 'equirectangular' || !env.image) return;
-      const url = assetUrl(assets, env.image);
-      if (!url) return;
+      const verified = await fetchVerifiedAsset(assets, env.image);
+      if (!verified) return;
+      const objectUrl = URL.createObjectURL(new Blob([verified.bytes], { type: verified.mediaType }));
       const loader = new THREE.TextureLoader();
-      const tex = await new Promise((resolve, reject) => {
-        loader.load(url, resolve, undefined, reject);
-      });
+      let tex;
+      try {
+        tex = await new Promise((resolve, reject) => {
+          loader.load(objectUrl, resolve, undefined, reject);
+        });
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
       tex.mapping = THREE.EquirectangularReflectionMapping;
       tex.colorSpace = THREE.SRGBColorSpace;
       scene.background = tex;
@@ -145,12 +215,10 @@
       const models = manifest?.content?.models || [];
       const loader = new GLTFLoader();
       for (const m of models) {
-        const url = assetUrl(assets, m.asset);
-        if (!url) continue;
         try {
-          const gltf = await new Promise((resolve, reject) => {
-            loader.load(url, resolve, undefined, reject);
-          });
+          const verified = await fetchVerifiedAsset(assets, m.asset);
+          if (!verified) continue;
+          const gltf = await loader.parseAsync(verified.bytes, '');
           const obj = gltf.scene;
           if (Array.isArray(m.position) && m.position.length === 3) {
             obj.position.fromArray(m.position);
